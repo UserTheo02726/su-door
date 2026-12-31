@@ -28,7 +28,7 @@ module SuDoor
       }
     rescue StandardError => e
       # 探测失败不应阻断生成流程：记录警告后按“未探测到”处理，由手动值/默认值兜底。
-      warn "[SuDoor] 深度探测失败：#{e.class}: #{e.message}"
+      warn "[su-door] 深度探测失败：#{e.class}: #{e.message}"
       { depth_forward_mm: nil, depth_reverse_mm: nil }
     end
 

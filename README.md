@@ -2,7 +2,7 @@
 
 # su-door
 
-SketchUp 柜子门板生成插件（扩展名称：SuDoor 柜门生成）：拾取画板区域，在参数面板中调整排布与尺寸，一键生成门板及配套立板、层板。
+SketchUp 柜子门板生成插件（扩展名称：su-door 柜门生成）：拾取画板区域，在参数面板中调整排布与尺寸，一键生成门板及配套立板、层板。
 
 ![version 0.1.0](https://img.shields.io/badge/version-0.1.0-ad5d29) ![language Ruby](https://img.shields.io/badge/language-Ruby-cc342d) ![SketchUp 2024+](https://img.shields.io/badge/SketchUp-2024%2B-1f7f7a)
 
@@ -15,7 +15,7 @@ SketchUp 柜子门板生成插件（扩展名称：SuDoor 柜门生成）：拾�
 - **本地参数面板**：`UI::HtmlDialog` 三栏界面（参数 / 排布预览 / 摘要与配置），资源全部本地化，无 CDN、无网络请求。
 - **即时排布预览**：切换「门板 / 板件」视图，点击门板循环切换开门方向，逐项修改列宽与行高，勾选额外立板 / 层板分界。
 - **完整板件生成**：每块门板、立板、层板均为独立封闭实体子组；自动识别立板 / 层板位置并处理切割优先级。
-- **配置与记忆**：保存、载入、删除命名配置，并自动记忆上次参数（写入 SketchUp 插件专属 section `SuDoor`）。
+- **配置与记忆**：保存、载入、删除命名配置，并自动记忆上次参数（写入 SketchUp 插件专属 section `su-door`）。
 - **单步撤销**：一次生成对应一个撤销步骤；在组 / 组件编辑上下文中同样正确生成。
 
 ## 安装
@@ -34,9 +34,9 @@ SketchUp 柜子门板生成插件（扩展名称：SuDoor 柜门生成）：拾�
 pwsh -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1
 ```
 
-脚本读取 `su_door/version.rb` 的版本号，生成 `dist/su_door-<version>.rbz` 并回读校验包内条目。随后在 SketchUp 打开 **窗口 → Extension Manager（扩展程序管理器）**，点击 **Install Extension（安装扩展程序）** 选择该 `.rbz`。
+脚本读取 `su_door/version.rb` 的版本号，生成 `dist/su-door-<version>.rbz` 并回读校验包内条目。随后在 SketchUp 打开 **窗口 → Extension Manager（扩展程序管理器）**，点击 **Install Extension（安装扩展程序）** 选择该 `.rbz`。
 
-安装后入口位于菜单 **扩展 → SuDoor 柜门生成**，并附带同名工具栏。
+安装后入口位于菜单 **扩展 → su-door 柜门生成**，并附带同名工具栏。
 
 ### 开发期加载
 
@@ -50,7 +50,7 @@ load 'D:/path/to/su-door/tools/dev_load.rb'
 
 ## 快速开始
 
-1. 在菜单 **扩展 → SuDoor 柜门生成** 或工具栏选择 **选面画板 / 两点画板 / 三点画板**。
+1. 在菜单 **扩展 → su-door 柜门生成** 或工具栏选择 **选面画板 / 两点画板 / 三点画板**。
 2. 按状态栏提示在模型中拾取画板区域，完成后自动弹出参数面板：
    - **左栏**：柜体名称、网格划分、安装与门板、外盖延伸、预留间隙、立板与层板、封边设置
    - **中栏**：门板 / 板件排布预览、列宽 / 行高逐项编辑、立板 / 层板分界勾选
@@ -129,14 +129,14 @@ load 'D:/path/to/su-door/tools/dev_load.rb'
 
 - 父组命名为柜体名称，或默认「柜门 宽×高」。
 - 子组命名：门板为「门板 行-列 开门方向」（如 `门板 1-1 左开`）；立板 / 层板为「立板 i」「层板 j」，被切分时追加 `段k`。
-- 材质：门板使用 `SuDoor 门板`，板件使用 `SuDoor 板件`。
-- 父组 `SuDoor` 属性字典：`version`、`params`、`space`、`summary`、`generated_at`（JSON 字符串）。
-- 子组 `SuDoor` 属性字典：`version`、`kind`、`size_mm`、`edge_band`；门板另有 `row`、`col`、`opening`、`opening_label`，板件另有 `board_index`、`segment`、`label`。
+- 材质：门板使用 `su-door 门板`，板件使用 `su-door 板件`。
+- 父组 `su-door` 属性字典：`version`、`params`、`space`、`summary`、`generated_at`（JSON 字符串）。
+- 子组 `su-door` 属性字典：`version`、`kind`、`size_mm`、`edge_band`；门板另有 `row`、`col`、`opening`、`opening_label`，板件另有 `board_index`、`segment`、`label`。
 - 参数无效（如门板厚度为 0、留空之和超过总高、启用板件但板厚为 0 等）时，预览提示错误并禁用生成；生成失败不会留下部分几何。
 
 ## 配置与存储
 
-- 存储于 SketchUp 用户首选项的插件专属 section `SuDoor`，键为 `last_params` 与 `configs`（JSON 字符串），通过 `Sketchup.write_default` / `Sketchup.read_default` 读写，不向插件安装目录写运行期文件。
+- 存储于 SketchUp 用户首选项的插件专属 section `su-door`，键为 `last_params` 与 `configs`（JSON 字符串），通过 `Sketchup.write_default` / `Sketchup.read_default` 读写，不向插件安装目录写运行期文件。
 - 命名配置保存：`cols`、`rows`、`blank_top`、`blank_bottom`、`mount`、`inset_depth`、`extension`、`gap`、`door_thickness`、`divider_thickness`、`divider_depth`、`smart_depth`、`edge_band_door`、`edge_band_board`。
 - 不随命名配置保存：`cabinet_name`、`depth`、`openings`、`divider_manual`、`shelf_manual`、`flip_normal`。载入配置后开门方向恢复默认交替，柜体名称与翻转状态保持不变。
 - 配置名称去除首尾空白并压缩连续空白，最长 30 个字符；空名称拒绝保存；同名覆盖保存。
@@ -157,7 +157,15 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1
 node --check su_door/ui/dialog.js
 ```
 
-当前提交下共 **75 个自动化用例全部通过**，覆盖纯几何、布局、列宽 / 行高重分配、深度探测、配置存储、模型生成与撤销、组内编辑上下文、入口装配与面板会话。测试涉及真实模型实体时使用 `Sketchup.active_model` 并清理自身创建的几何；配置存储测试使用内存替身，不读写用户真实首选项。
+当前提交下共 **76 个自动化用例全部通过**，覆盖纯几何、布局、列宽 / 行高重分配、深度探测、配置存储、模型生成与撤销、组内编辑上下文、入口装配、命名约定与面板会话。测试涉及真实模型实体时使用 `Sketchup.active_model` 并清理自身创建的几何；配置存储测试使用内存替身，不读写用户真实首选项。
+
+### 命名约定
+
+| 场景 | 写法 |
+| --- | --- |
+| 项目名称、文档与界面文案、扩展显示名、材质前缀、配置 section、模型属性字典、RBZ 包名 | `su-door`（小写连字符） |
+| Ruby 模块 / 测试类、前端桥接对象 | `SuDoor`（编程标识符，如 `SuDoor::Builder`、`window.SuDoor`） |
+| 源码文件、目录与包内路径 | `su_door`（Ruby snake_case，如 `su_door.rb`、`su_door/`） |
 
 ### 项目结构
 

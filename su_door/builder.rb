@@ -6,12 +6,12 @@ require_relative 'version'
 require_relative 'pick_geometry'
 
 module SuDoor
-  # 在 SketchUp 模型中生成父组与板件子组（每块板为封闭实体子组），并写入 SuDoor 属性字典。
+  # 在 SketchUp 模型中生成父组与板件子组（每块板为封闭实体子组），并写入 su-door 属性字典。
   # 局部坐标系：x 向右、y 向上、z 为外法线方向，原点位于画板区域左下角，单位毫米（建几何时换算为英寸）。
   module Builder
-    DICT = 'SuDoor'
-    DOOR_MATERIAL = 'SuDoor 门板'
-    BOARD_MATERIAL = 'SuDoor 板件'
+    DICT = 'su-door'
+    DOOR_MATERIAL = 'su-door 门板'
+    BOARD_MATERIAL = 'su-door 板件'
     DOOR_COLOR = [226, 208, 182].freeze
     BOARD_COLOR = [173, 149, 118].freeze
     OPENING_LABELS = { 'left' => '左开', 'right' => '右开', 'up' => '上开', 'down' => '下开' }.freeze
@@ -29,7 +29,7 @@ module SuDoor
       end
 
       cabinet = params['cabinet_name'].to_s.strip
-      op_name = cabinet.empty? ? 'SuDoor：生成柜门与板件' : "SuDoor：生成#{cabinet}"
+      op_name = cabinet.empty? ? 'su-door：生成柜门与板件' : "su-door：生成#{cabinet}"
       model.start_operation(op_name, true)
       begin
         result = create_all(model, space, params, layout)

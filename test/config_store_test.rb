@@ -103,5 +103,5 @@ T.test('配置：默认存储使用插件专属 section 并读写 JSON') do
   fake.define_singleton_method(:read) { |section, key, default| calls << [:read, section, key, default]; nil }
   fake.define_singleton_method(:write) { |section, key, value| calls << [:write, section, key, value] }
   SuDoor::ConfigStore.save_config('测试', { 'cols' => 2 }, store: fake)
-  T.assert_equal([:write, 'SuDoor', 'configs', '{"测试":{"cols":2}}'], calls.last)
+  T.assert_equal([:write, 'su-door', 'configs', '{"测试":{"cols":2}}'], calls.last)
 end

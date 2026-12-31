@@ -94,7 +94,7 @@ module SuDoorTest
   # 在临时操作中构造几何体，测试结束后整体撤销，避免污染模型。
   def self.with_temp_model
     model = Sketchup.active_model
-    model.start_operation('SuDoor 测试临时几何', true)
+    model.start_operation('su-door 测试临时几何', true)
     begin
       yield model
     ensure

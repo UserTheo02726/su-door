@@ -6,6 +6,14 @@ require_relative '../su_door/main'
 
 T = SuDoorTest unless defined?(T)
 
+T.test('命名约定：对外标识统一使用 su-door') do
+  T.assert_equal('su-door 柜门生成', SuDoor::EXTENSION_NAME)
+  T.assert_equal('su-door', SuDoor::SECTION)
+  T.assert_equal('su-door', SuDoor::Builder::DICT)
+  T.assert_equal('su-door 门板', SuDoor::Builder::DOOR_MATERIAL)
+  T.assert_equal('su-door 板件', SuDoor::Builder::BOARD_MATERIAL)
+end
+
 T.test('入口装配：主模块注册三条拾取命令、工具栏和本地图标') do
   T.assert(SuDoor::Main.setup?, 'Main 应在加载后完成装配')
   T.assert_equal(%i[face two_points three_points].sort, SuDoor::Main.commands.keys.sort)

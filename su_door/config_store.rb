@@ -81,7 +81,7 @@ module SuDoor
       parsed.is_a?(Hash) ? parsed : fallback
     rescue JSON::ParserError => e
       # 配置损坏时回退到默认值，同时留下日志便于排查，不静默吞掉错误。
-      warn "[SuDoor] 配置 #{key} 解析失败：#{e.message}"
+      warn "[su-door] 配置 #{key} 解析失败：#{e.message}"
       fallback
     end
 

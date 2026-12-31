@@ -1,11 +1,11 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-  将 SuDoor 插件源码打包为可安装的 .rbz（ZIP）。
+  将 su-door 插件源码打包为可安装的 .rbz（ZIP）。
 
 .DESCRIPTION
   从 su_door/version.rb 读取版本号，把根目录 su_door.rb 与 su_door/ 下的全部文件
-  以相对路径（正斜杠）写入 dist/su_door-<version>.rbz，并在打包后回读校验条目。
+  以相对路径（正斜杠）写入 dist/su-door-<version>.rbz，并在打包后回读校验条目。
   仅写入工作区内，不修改 SketchUp 安装目录或用户 Plugins 目录。
 
 .PARAMETER OutputDirectory
@@ -44,7 +44,7 @@ if (-not (Test-Path -LiteralPath $outFull)) {
   New-Item -ItemType Directory -Path $outFull | Out-Null
 }
 
-$target = Join-Path $outFull "su_door-$version.rbz"
+$target = Join-Path $outFull "su-door-$version.rbz"
 $files = New-Object System.Collections.Generic.List[object]
 $files.Add([pscustomobject]@{ Source = $entryPath; Entry = 'su_door.rb' })
 Get-ChildItem -LiteralPath $sourceDir -Recurse -File | Sort-Object FullName | ForEach-Object {

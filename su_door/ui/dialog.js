@@ -310,7 +310,7 @@
     var versionTag = $('version-tag');
     if (versionTag) {
       var version = state.app && state.app.version ? state.app.version : '';
-      versionTag.textContent = version ? 'SuDoor v' + version : 'SuDoor';
+      versionTag.textContent = version ? 'su-door v' + version : 'su-door';
     }
     fillForm(state.params);
     renderAreaChip();
@@ -1085,7 +1085,7 @@
         try {
           applyState(payload);
         } catch (err) {
-          console.error('[SuDoor] 界面更新异常', err);
+          console.error('[su-door] 界面更新异常', err);
           if (typeof window.console !== 'undefined') console.error(err && err.stack ? err.stack : err);
           setLocalNotice('界面更新失败：' + err.message, 'error');
         }
@@ -1096,7 +1096,7 @@
     };
 
     if (!bridgeAvailable()) {
-      showBootError('未检测到 SketchUp 回调接口。请通过 SketchUp 顶部菜单「扩展 → SuDoor 柜门生成」打开本面板。');
+      showBootError('未检测到 SketchUp 回调接口。请通过 SketchUp 顶部菜单「扩展 → su-door 柜门生成」打开本面板。');
       return;
     }
     var confirmBtn = $('btn-confirm');

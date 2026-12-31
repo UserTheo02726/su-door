@@ -68,8 +68,8 @@ module SuDoor
         model.select_tool(tool)
         true
       rescue StandardError => e
-        warn "[SuDoor] 启动拾取工具失败：#{e.class}: #{e.message}\n#{e.backtrace&.first(5)&.join("\n")}"
-        UI.messagebox("SuDoor：启动拾取工具失败：#{e.message}")
+        warn "[su-door] 启动拾取工具失败：#{e.class}: #{e.message}\n#{e.backtrace&.first(5)&.join("\n")}"
+        UI.messagebox("su-door：启动拾取工具失败：#{e.message}")
         false
       end
 

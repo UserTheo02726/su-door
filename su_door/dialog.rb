@@ -13,7 +13,7 @@ module SuDoor
   # 参数面板控制器：管理一个 HtmlDialog 会话及其与前端之间的 JSON 数据交换。
   # 所有 SketchUp API 交互保留在 Ruby 侧；前端只负责表单、预览与提示。
   module DialogController
-    DIALOG_TITLE = 'SuDoor 柜门生成'
+    DIALOG_TITLE = EXTENSION_NAME
     UI_DIR = File.join(__dir__, 'ui')
     MODE_LABELS = { face: '选面', two_points: '两点', three_points: '三点' }.freeze
 
@@ -27,8 +27,8 @@ module SuDoor
         session.open
         session
       rescue StandardError => e
-        warn "[SuDoor] 打开参数面板失败：#{e.class}: #{e.message}\n#{e.backtrace&.first(5)&.join("\n")}"
-        UI.messagebox("SuDoor：打开参数面板失败：#{e.message}")
+        warn "[su-door] 打开参数面板失败：#{e.class}: #{e.message}\n#{e.backtrace&.first(5)&.join("\n")}"
+        UI.messagebox("su-door：打开参数面板失败：#{e.message}")
         nil
       end
 
@@ -61,7 +61,7 @@ module SuDoor
       def open
         @dialog = UI::HtmlDialog.new(
           dialog_title: DIALOG_TITLE,
-          preferences_key: 'SuDoor.Dialog.v1',
+          preferences_key: 'su-door.dialog.v1',
           scrollable: false,
           resizable: true,
           width: 1180,
@@ -109,10 +109,10 @@ module SuDoor
         data = parse_payload(payload)
         yield data
       rescue JSON::ParserError => e
-        warn "[SuDoor] 面板数据解析失败：#{e.message}"
+        warn "[su-door] 面板数据解析失败：#{e.message}"
         send_error(nil, "数据格式错误：#{e.message}")
       rescue StandardError => e
-        warn "[SuDoor] 面板回调失败：#{e.class}: #{e.message}\n#{e.backtrace&.first(8)&.join("\n")}"
+        warn "[su-door] 面板回调失败：#{e.class}: #{e.message}\n#{e.backtrace&.first(8)&.join("\n")}"
         send_error(data.is_a?(Hash) ? data['seq'] : nil, "操作失败：#{e.message}")
       end
 
@@ -129,7 +129,7 @@ module SuDoor
       def handle_dialog_ready
         push_state(nil)
       rescue StandardError => e
-        warn "[SuDoor] 初始化面板失败：#{e.class}: #{e.message}"
+        warn "[su-door] 初始化面板失败：#{e.class}: #{e.message}"
         send_error(nil, "初始化面板失败：#{e.message}")
       end
 
@@ -284,11 +284,11 @@ module SuDoor
 
       def emit_status(result)
         counts = result[:counts] || {}
-        text = "SuDoor：已生成「#{result[:name]}」——门板 #{counts[:doors].to_i} 扇、" \
+        text = "su-door：已生成「#{result[:name]}」——门板 #{counts[:doors].to_i} 扇、" \
                "立板 #{counts[:dividers].to_i} 段、层板 #{counts[:shelves].to_i} 段（Ctrl+Z 可撤销）"
         Sketchup.set_status_text(text)
       rescue StandardError => e
-        warn "[SuDoor] 更新状态栏失败：#{e.message}"
+        warn "[su-door] 更新状态栏失败：#{e.message}"
       end
 
       # ---------------- 数据与脚本推送 ----------------
@@ -301,7 +301,7 @@ module SuDoor
         prefs = ConfigStore.load_last_preferences
         prefs.is_a?(Hash) ? prefs : {}
       rescue StandardError => e
-        warn "[SuDoor] 读取上次参数失败：#{e.message}"
+        warn "[su-door] 读取上次参数失败：#{e.message}"
         {}
       end
 
@@ -313,7 +313,7 @@ module SuDoor
         ConfigStore.save_last_preferences(prefs)
         @saved_on_close = true
       rescue StandardError => e
-        warn "[SuDoor] 保存上次参数失败：#{e.message}"
+        warn "[su-door] 保存上次参数失败：#{e.message}"
       end
 
       def state_payload(seq = nil, notice: nil, notice_kind: nil, config_selected: nil)
@@ -356,7 +356,7 @@ module SuDoor
       def safe_config_names
         ConfigStore.config_names
       rescue StandardError => e
-        warn "[SuDoor] 读取配置列表失败：#{e.message}"
+        warn "[su-door] 读取配置列表失败：#{e.message}"
         []
       end
 
@@ -390,7 +390,7 @@ module SuDoor
         script = "window.SuDoor && window.SuDoor.#{function_name}(#{JSON.generate(payload)});"
         dialog.execute_script(script)
       rescue StandardError => e
-        warn "[SuDoor] 向面板发送数据失败：#{e.class}: #{e.message}"
+        warn "[su-door] 向面板发送数据失败：#{e.class}: #{e.message}"
       end
     end
   end

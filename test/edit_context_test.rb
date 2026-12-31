@@ -9,9 +9,9 @@ T = SuDoorTest unless defined?(T)
 def edit_context_outer(model)
   outer_tf = Geom::Transformation.translation([100.0, 200.0, 0.0]) *
              Geom::Transformation.rotation(ORIGIN, Z_AXIS, 30.degrees)
-  model.start_operation('SuDoor 测试外部组', true)
+  model.start_operation('su-door 测试外部组', true)
   outer = model.entities.add_group
-  outer.name = 'SuDoor 测试外部组'
+  outer.name = 'su-door 测试外部组'
   outer.transformation = outer_tf
   outer.entities.add_line(Geom::Point3d.new(0, 0, 0), Geom::Point3d.new(1, 0, 0))
   model.commit_operation
@@ -34,7 +34,7 @@ end
 
 def edit_context_cleanup(model, outer)
   model.active_path = nil if model.active_path
-  model.start_operation('SuDoor 清理外部组', true)
+  model.start_operation('su-door 清理外部组', true)
   outer.erase! if outer.valid?
   model.commit_operation
 end
@@ -65,7 +65,7 @@ T.test('编辑上下文：在组内生成时父组位于该组内，关闭后世
     T.assert(T.p_close?(actual, expected, 0.01),
              "关闭编辑上下文后父组世界坐标应不变，期望 #{expected.to_a.inspect}，实际 #{actual.to_a.inspect}")
 
-    door = parent.entities.grep(Sketchup::Group).find { |g| g.get_attribute('SuDoor', 'kind') == 'door' }
+    door = parent.entities.grep(Sketchup::Group).find { |g| g.get_attribute('su-door', 'kind') == 'door' }
     T.assert(door, '应生成门板子组')
     T.assert(door.definition.manifold?, '门板应为封闭实体')
   ensure

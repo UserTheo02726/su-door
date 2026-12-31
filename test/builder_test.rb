@@ -11,7 +11,7 @@ def bt_children(parent)
 end
 
 def bt_kind(group)
-  group.get_attribute('SuDoor', 'kind')
+  group.get_attribute('su-door', 'kind')
 end
 
 def bt_by_name(parent, name)
@@ -49,7 +49,7 @@ T.test('生成：外盖 3×2 生成 6 扇门板与自动立板，组变换/实�
   end
 
   # 单扇 264×557×18，体积正确
-  door_size = JSON.parse(doors.first.get_attribute('SuDoor', 'size_mm'))
+  door_size = JSON.parse(doors.first.get_attribute('su-door', 'size_mm'))
   T.assert_in_delta(264.0, door_size['w'], 0.01)
   T.assert_in_delta(557.0, door_size['h'], 0.01)
   T.assert_in_delta(18.0, door_size['thickness'], 0.01)
@@ -57,17 +57,17 @@ T.test('生成：外盖 3×2 生成 6 扇门板与自动立板，组变换/实�
   T.assert_in_delta(18.0, door_size['z1'], 0.01)
   expected_volume = 264.0 * 557.0 * 18.0 / (25.4**3)
   T.assert_in_delta(expected_volume, doors.first.volume, expected_volume * 0.005)
-  T.assert_equal('left', doors.first.get_attribute('SuDoor', 'opening'))
-  T.assert_equal(1, doors.first.get_attribute('SuDoor', 'row'))
+  T.assert_equal('left', doors.first.get_attribute('su-door', 'opening'))
+  T.assert_equal(1, doors.first.get_attribute('su-door', 'row'))
   T.assert_equal('{"top":1.0,"right":1.0,"bottom":1.0,"left":1.0}',
-                 doors.first.get_attribute('SuDoor', 'edge_band'))
+                 doors.first.get_attribute('su-door', 'edge_band'))
 
   # 自动立板：分界线 2（col 1 与 col 2 之间），整高 1084、深 580，靠前位于 z∈[-580, 0]
   divider = bt_by_name(parent, '立板 2')
   T.assert(divider, '应存在自动立板「立板 2」')
   T.assert_equal('divider', bt_kind(divider))
-  T.assert_equal(2, divider.get_attribute('SuDoor', 'board_index'))
-  ds = JSON.parse(divider.get_attribute('SuDoor', 'size_mm'))
+  T.assert_equal(2, divider.get_attribute('su-door', 'board_index'))
+  ds = JSON.parse(divider.get_attribute('su-door', 'size_mm'))
   T.assert_in_delta(18.0, ds['w'], 0.01)
   T.assert_in_delta(1084.0, ds['h'], 0.01)
   T.assert_in_delta(18.0, ds['thickness'], 0.01)
@@ -88,19 +88,19 @@ T.test('生成：外盖 3×2 生成 6 扇门板与自动立板，组变换/实�
            '外盖门板应沿 -Y（外法线 n=-Y）凸出 18mm')
 
   # 父组属性字典
-  T.assert_equal(SuDoor::VERSION, parent.get_attribute('SuDoor', 'version'))
-  saved_params = JSON.parse(parent.get_attribute('SuDoor', 'params'))
+  T.assert_equal(SuDoor::VERSION, parent.get_attribute('su-door', 'version'))
+  saved_params = JSON.parse(parent.get_attribute('su-door', 'params'))
   T.assert_equal(3, saved_params['cols'])
   T.assert_equal(2, saved_params['rows'])
   T.assert_equal('', saved_params['cabinet_name'])
-  saved_space = JSON.parse(parent.get_attribute('SuDoor', 'space'))
+  saved_space = JSON.parse(parent.get_attribute('su-door', 'space'))
   T.assert_equal('two_points', saved_space['mode'])
   T.assert_in_delta(764.0, saved_space['width_mm'], 0.01)
   T.assert_in_delta(1084.0, saved_space['height_mm'], 0.01)
-  saved_summary = JSON.parse(parent.get_attribute('SuDoor', 'summary'))
+  saved_summary = JSON.parse(parent.get_attribute('su-door', 'summary'))
   T.assert_equal(6, saved_summary['counts']['doors'])
   T.assert_equal(1, saved_summary['counts']['dividers'])
-  T.assert(parent.get_attribute('SuDoor', 'generated_at').to_s.length > 0, '应记录生成时间')
+  T.assert(parent.get_attribute('su-door', 'generated_at').to_s.length > 0, '应记录生成时间')
 
   T.assert(model.selection.include?(parent), '生成后应选中父组')
 
@@ -141,7 +141,7 @@ T.test('生成：内嵌 + 层板优先，板件位于门板后方且立板被层
   # 内嵌门板：379 × 539 × 18，z ∈ [-18, 0]
   door = bt_by_name(parent, '门板 1-1 上开')
   T.assert(door, '应存在「门板 1-1 上开」')
-  dsize = JSON.parse(door.get_attribute('SuDoor', 'size_mm'))
+  dsize = JSON.parse(door.get_attribute('su-door', 'size_mm'))
   T.assert_in_delta(379.0, dsize['w'], 0.01)
   T.assert_in_delta(539.0, dsize['h'], 0.01)
   T.assert_in_delta(-18.0, dsize['z0'], 0.01)
@@ -156,7 +156,7 @@ T.test('生成：内嵌 + 层板优先，板件位于门板后方且立板被层
   # 层板：整宽 764，板厚 18，深 600，z ∈ [-618, -18]
   shelf = bt_by_name(parent, '层板 1')
   T.assert(shelf, '应存在整宽「层板 1」')
-  ssize = JSON.parse(shelf.get_attribute('SuDoor', 'size_mm'))
+  ssize = JSON.parse(shelf.get_attribute('su-door', 'size_mm'))
   T.assert_in_delta(764.0, ssize['w'], 0.01)
   T.assert_in_delta(18.0, ssize['h'], 0.01)
   T.assert_in_delta(600.0, ssize['depth'], 0.01)
@@ -168,7 +168,7 @@ T.test('生成：内嵌 + 层板优先，板件位于门板后方且立板被层
   seg2 = bt_by_name(parent, '立板 1 段2')
   T.assert(seg1 && seg2, '立板应分为 段1、段2 两段')
   [seg1, seg2].each do |seg|
-    size = JSON.parse(seg.get_attribute('SuDoor', 'size_mm'))
+    size = JSON.parse(seg.get_attribute('su-door', 'size_mm'))
     T.assert_in_delta(18.0, size['w'], 0.01)
     T.assert_in_delta(533.0, size['h'], 0.01)
     T.assert_in_delta(-618.0, size['z0'], 0.01)
@@ -208,7 +208,7 @@ T.test('生成：自定义柜体名称去除首尾空白后写入组名与属性
   T.assert(result[:ok], result[:error].to_s)
   parent = result[:group]
   T.assert_equal('餐边柜', parent.name)
-  T.assert_equal('餐边柜', JSON.parse(parent.get_attribute('SuDoor', 'params'))['cabinet_name'])
+  T.assert_equal('餐边柜', JSON.parse(parent.get_attribute('su-door', 'params'))['cabinet_name'])
   T.assert_equal(1, bt_children(parent).size)
   Sketchup.undo
   T.assert(!parent.valid?)

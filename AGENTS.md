@@ -4,7 +4,7 @@
 
 ## 1. 项目概述与技术栈
 
-- **项目名称**：su-door
+- **项目名称**：su-door（所有对外名称统一为小写连字符 `su-door`；`SuDoor` 仅为代码命名空间，详见第 3 节）
 - **项目定位**：SketchUp 柜子门板生成插件
 - **当前状态**：第一版核心生成器已实现（`v0.1.0`），已在 SketchUp 2026 实测；SketchUp 2024 / 2025 尚未实机验证。当前范围不含拉手 / 铰链模型、模板库、参数化联动与二次编辑。
 
@@ -45,6 +45,13 @@ su-door/
 
 ## 3. 编码与命名规范
 
+### 项目命名约定
+
+- **对外名称统一为 `su-door`**（小写连字符）：包括项目与文档名称、扩展显示名（`su-door 柜门生成`）、对话框标题、状态栏与错误提示、材质前缀（`su-door 门板` / `su-door 板件`）、配置 section、模型属性字典、RBZ 包名（`dist/su-door-<version>.rbz`）以及日志前缀 `[su-door]`。
+- **`SuDoor` 仅作为代码标识符**：用于 Ruby 模块命名空间（`SuDoor::...`、`SuDoorTest`、`SuDoorMemoryStore`）以及与之对应的前端桥接对象（`window.SuDoor`），不得用作项目名、界面文案或持久化标识。
+- **源码文件名与目录使用 `su_door`**（Ruby 文件命名）：如 `su_door.rb`、`su_door/` 以及 RBZ 包内路径。
+- 新增文案、配置键、属性字典或脚本输出时须遵守以上约定；`test/dialog_test.rb` 中的「命名约定」用例校验核心对外标识。
+
 ### 通用
 
 - 遵循 KISS、DRY、YAGNI 原则，避免过度设计。
@@ -82,8 +89,8 @@ su-door/
 当前可用命令（PowerShell）：
 
 - 自动化测试：`pwsh -NoProfile -ExecutionPolicy Bypass -File tools/test.ps1`（通过 `-RubyStartup` 启动本机 SketchUp 运行 `test/run_tests.rb`，结果写入 `tmp/test_result.txt`）。
-- 打包 RBZ：`pwsh -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1`（输出 `dist/su_door-<version>.rbz` 并回读校验条目，仅允许写入工作区内）。
-- 开发加载：在 SketchUp Ruby 控制台执行 `load '<工作区>/tools/dev_load.rb'`，然后从菜单 **扩展 → SuDoor 柜门生成** 使用。
+- 打包 RBZ：`pwsh -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1`（输出 `dist/su-door-<version>.rbz` 并回读校验条目，仅允许写入工作区内）。
+- 开发加载：在 SketchUp Ruby 控制台执行 `load '<工作区>/tools/dev_load.rb'`，然后从菜单 **扩展 → su-door 柜门生成** 使用。
 - 前端语法检查：`node --check su_door/ui/dialog.js`。
 
 约定的开发流程：

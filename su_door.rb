@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# SuDoor 柜子门板生成插件入口：注册 SketchUp 扩展，具体命令在 su_door/main.rb 中装配。
+# su-door 柜子门板生成插件入口：注册 SketchUp 扩展，具体命令在 su_door/main.rb 中装配。
 require 'sketchup.rb'
 require 'extensions.rb'
 require_relative 'su_door/version'

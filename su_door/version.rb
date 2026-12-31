@@ -2,8 +2,8 @@
 
 module SuDoor
   VERSION = '0.1.0'
-  EXTENSION_NAME = 'SuDoor 柜门生成'
-  SECTION = 'SuDoor'
+  EXTENSION_NAME = 'su-door 柜门生成'
+  SECTION = 'su-door'
 
   # SketchUp 内部单位为英寸，界面与计算层统一使用毫米。
   MM_PER_INCH = 25.4

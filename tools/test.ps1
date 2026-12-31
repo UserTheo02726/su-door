@@ -1,7 +1,7 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-  在工作区中运行 SuDoor 自动化测试（通过 SketchUp 内置 Ruby 执行）。
+  在工作区中运行 su-door 自动化测试（通过 SketchUp 内置 Ruby 执行）。
 
 .DESCRIPTION
   以 -RubyStartup 方式启动 SketchUp 并加载 test/run_tests.rb，等待测试结果写入

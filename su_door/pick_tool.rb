@@ -253,8 +253,8 @@ module SuDoor
       callback = @on_complete || method(:default_complete)
       callback.call(space)
     rescue StandardError => e
-      warn "[SuDoor] 画板区域拾取完成后的处理失败：#{e.class}: #{e.message}\n#{e.backtrace&.first(5)&.join("\n")}"
-      UI.messagebox("SuDoor：处理画板区域失败：#{e.message}")
+      warn "[su-door] 画板区域拾取完成后的处理失败：#{e.class}: #{e.message}\n#{e.backtrace&.first(5)&.join("\n")}"
+      UI.messagebox("su-door：处理画板区域失败：#{e.message}")
     end
 
     def default_complete(space)
@@ -265,9 +265,9 @@ module SuDoor
       @finished = true
       clear_hover
       Sketchup.active_model.select_tool(nil)
-      Sketchup.set_status_text('SuDoor：已取消拾取')
+      Sketchup.set_status_text('su-door：已取消拾取')
     rescue StandardError => e
-      warn "[SuDoor] 取消拾取失败：#{e.message}"
+      warn "[su-door] 取消拾取失败：#{e.message}"
     end
 
     def update_prompt
@@ -323,7 +323,7 @@ module SuDoor
       end
       [nil, nil]
     rescue StandardError => e
-      warn "[SuDoor] 拾取面失败：#{e.class}: #{e.message}"
+      warn "[su-door] 拾取面失败：#{e.class}: #{e.message}"
       [nil, nil]
     end
 
@@ -331,7 +331,7 @@ module SuDoor
       ip = view.inputpoint(x, y)
       ip && ip.valid? ? ip : nil
     rescue StandardError => e
-      warn "[SuDoor] 拾取点失败：#{e.class}: #{e.message}"
+      warn "[su-door] 拾取点失败：#{e.class}: #{e.message}"
       nil
     end
 
