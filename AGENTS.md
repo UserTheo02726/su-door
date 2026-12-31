@@ -30,6 +30,7 @@ su-door/
 │  └─ ...                     # 参数、拾取、布局、深度探测、生成、配置、面板等模块
 ├─ test/                      # 自动化测试（run_tests.rb 汇总运行 *_test.rb）
 ├─ tools/                     # 开发加载、测试、打包脚本
+├─ docs/assets/               # README 使用的本地 Logo 图片
 ├─ AGENTS.md
 ├─ README.md
 ├─ .gitattributes
