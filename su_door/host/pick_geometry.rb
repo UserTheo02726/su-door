@@ -1,10 +1,9 @@
 # frozen_string_literal: true
 
-require_relative 'version'
+require_relative '../version'
 
 module SuDoor
-  # 画板区域拾取的纯几何计算：A 选面、B 两点、C 三点。
-  # 仅依赖 Geom 类型，不触碰模型实体与界面，便于在 SketchUp 中独立测试。
+  # 拾取时校验 SketchUp 几何，取区完成后只传递可序列化的坐标系。
   module PickGeometry
     TOL_MM = 0.01
     TOL_IN = TOL_MM / SuDoor::MM_PER_INCH
@@ -144,19 +143,14 @@ module SuDoor
       end
     end
 
-    # 翻转朝向：保持矩形区域位置与 v 方向不变，翻转法线并同步反向 u，保持右手系。
-    def flip(space)
-      flipped = space.dup
-      width_in = SuDoor.mm_to_inch(space[:width_mm])
-      flipped[:origin] = add(space[:origin], scale(space[:u], width_in))
-      flipped[:u] = scale(space[:u], -1.0)
-      flipped[:n] = scale(space[:n], -1.0)
-      flipped[:corners] = corners_of(flipped)
-      if space[:face_plane]
-        flipped[:face_plane] = { point: space[:face_plane][:point], normal: scale(space[:face_plane][:normal], -1.0) }
-      end
-      flipped[:flipped] = !space[:flipped]
-      flipped
+    def region(space, reference_ids: [])
+      {
+        'mode' => space.fetch(:mode).to_s, 'flipped' => false,
+        'origin_mm' => space.fetch(:origin).to_a.map { |v| SuDoor.inch_to_mm(v) },
+        'u' => space.fetch(:u).to_a.map(&:to_f), 'v' => space.fetch(:v).to_a.map(&:to_f),
+        'n' => space.fetch(:n).to_a.map(&:to_f), 'width_mm' => space.fetch(:width_mm),
+        'height_mm' => space.fetch(:height_mm), 'reference_ids' => reference_ids
+      }
     end
 
     # 世界坐标下的矩形四个角点（左下、右下、右上、左上）。

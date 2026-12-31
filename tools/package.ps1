@@ -83,8 +83,19 @@ if ($entries.Count -ne $expected.Count) {
 foreach ($name in @(
   'su_door.rb',
   'su_door/main.rb',
+  'su_door/version.rb',
+  'su_door/core/params.rb',
+  'su_door/core/layout.rb',
+  'su_door/core/session.rb',
+  'su_door/host/builder.rb',
+  'su_door/host/config_store.rb',
+  'su_door/host/dialog.rb',
+  'su_door/host/pick_geometry.rb',
+  'su_door/host/pick_tool.rb',
+  'su_door/host/reference.rb',
   'su_door/ui/dialog.html',
   'su_door/ui/dialog.css',
+  'su_door/ui/bridge.js',
   'su_door/ui/dialog.js'
 )) {
   if ($entries -notcontains $name) { throw "RBZ 缺少必要文件：$name" }

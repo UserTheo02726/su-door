@@ -2,7 +2,7 @@
 
 require_relative 'test_helper'
 
-T = SuDoorTest unless defined?(T)
+require_relative '../su_door/host/pick_geometry'
 
 def face_with_transform(model, transform: nil)
   group = model.entities.add_group
@@ -328,22 +328,17 @@ end
 T.test('翻转朝向：区域位置与四角不变，法线取反、u 反向，右手系保持') do
   res = SuDoor::PickGeometry.two_points(T.mm_point(0, 0, 0), T.mm_point(800, 600, 1400), view_direction: T.vec(0, 1, 0))
   T.assert(res[:ok], res[:reason].to_s)
-  flipped = SuDoor::PickGeometry.flip(res)
-  T.assert_in_delta(res[:width_mm], flipped[:width_mm], 1e-9)
-  T.assert_in_delta(res[:height_mm], flipped[:height_mm], 1e-9)
-  T.assert(T.v_close?(flipped[:n], res[:n].reverse, 1e-9), '法线应取反')
-  T.assert(T.v_close?(flipped[:u], res[:u].reverse, 1e-9), 'u 应反向')
-  T.assert(T.v_close?(flipped[:v], res[:v], 1e-9), 'v 保持不变')
-  # 右手系：u × v = n
-  cross = flipped[:u].cross(flipped[:v])
-  T.assert(T.v_close?(cross, flipped[:n], 1e-6), '翻转后应保持 u × v = n')
-  T.assert(T.same_point_set?(SuDoor::PickGeometry.corners_of(res), SuDoor::PickGeometry.corners_of(flipped)),
-           '翻转后矩形四角位置应保持不变')
-  # 翻转两次还原
-  back = SuDoor::PickGeometry.flip(flipped)
-  T.assert(T.v_close?(back[:n], res[:n], 1e-9), '翻转两次法线还原')
-  T.assert(T.v_close?(back[:u], res[:u], 1e-9), '翻转两次 u 还原')
-  T.assert(T.p_close?(back[:origin], res[:origin]), '翻转两次原点还原')
+  session = SuDoor::Session.new(SuDoor::PickGeometry.region(res))
+  session.apply('type' => 'flip')
+  flipped = session.state['region']
+  T.assert(T.v_close?(Geom::Vector3d.new(flipped['n']), res[:n].reverse))
+  T.assert(T.v_close?(Geom::Vector3d.new(flipped['u']), res[:u].reverse))
+  T.assert(T.v_close?(Geom::Vector3d.new(flipped['v']), res[:v]))
+  tf = SuDoor::Builder.world_transformation(flipped)
+  corners = T.rect_points(0, 0, flipped['width_mm'], flipped['height_mm']).map { |pt| pt.transform(tf) }
+  T.assert(T.same_point_set?(SuDoor::PickGeometry.corners_of(res), corners))
+  session.apply('type' => 'flip')
+  T.assert_equal(SuDoor::PickGeometry.region(res), session.state['region'])
 end
 
 T.test('局部坐标到世界坐标：与 corners_of 一致') do

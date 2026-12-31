@@ -10,7 +10,7 @@ unless file_loaded?(__FILE__)
   extension.version = SuDoor::VERSION
   extension.creator = 'su-door'
   extension.copyright = 'Copyright su-door contributors'
-  extension.description = '柜子门板生成：拾取画板区域后按参数生成门板、立板与层板，支持预览、配置保存与单步撤销。'
+  extension.description = '拾取矩形范围，排布、预览并一次生成平板门，支持命名配置和单步撤销。'
   Sketchup.register_extension(extension, true)
   file_loaded(__FILE__)
 end

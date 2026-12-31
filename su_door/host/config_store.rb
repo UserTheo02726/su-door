@@ -1,13 +1,12 @@
 # frozen_string_literal: true
 
 require 'json'
-require_relative 'version'
+require_relative '../version'
 
 module SuDoor
   # 配置存储：通过 Sketchup.read_default / write_default 持久化到插件专属 section。
   # store 可注入（测试使用内存实现），避免测试读写用户真实首选项。
   module ConfigStore
-    KEY_LAST = 'last_params'
     KEY_CONFIGS = 'configs'
     MAX_NAME_LENGTH = 30
 
@@ -29,27 +28,33 @@ module SuDoor
 
     module_function
 
-    def load_last_preferences(store: default_store)
-      load_json(KEY_LAST, {}, store: store)
-    end
+    def configs(store: default_store, for_update: false)
+      raw = store.read(SECTION, KEY_CONFIGS, nil)
+      return {} if raw.nil? || raw.to_s.strip.empty?
 
-    def save_last_preferences(prefs, store: default_store)
-      write_json(KEY_LAST, prefs, store: store)
-    end
+      parsed = JSON.parse(raw)
+      raise JSON::ParserError unless parsed.is_a?(Hash)
 
-    def configs(store: default_store)
-      load_json(KEY_CONFIGS, {}, store: store)
+      parsed
+    rescue JSON::ParserError, TypeError
+      # 不能把损坏的配置库当作空库写回，否则一次保存就会覆盖旧配置。
+      raise IOError, '配置库损坏，无法写入' if for_update
+
+      warn '[su-door] 配置库格式无效'
+      {}
     end
 
     def config_names(store: default_store)
       configs(store: store).keys.sort
     end
 
-    def save_config(name, prefs, store: default_store)
+    def save_config(name, prefs, overwrite: false, store: default_store)
       clean = normalize_name(name)
       return { ok: false, error: '请输入配置名称' } if clean.empty?
 
-      all = configs(store: store)
+      all = configs(store: store, for_update: true)
+      return { ok: false, confirm: true, name: clean } if all.key?(clean) && !overwrite
+
       all[clean] = prefs
       write_json(KEY_CONFIGS, all, store: store)
       { ok: true, name: clean, names: all.keys.sort }
@@ -57,9 +62,9 @@ module SuDoor
 
     def delete_config(name, store: default_store)
       key = normalize_name(name)
-      all = configs(store: store)
+      all = configs(store: store, for_update: true)
       removed = !all.delete(key).nil?
-      write_json(KEY_CONFIGS, all, store: store)
+      write_json(KEY_CONFIGS, all, store: store) if removed
       { ok: removed, name: key, names: all.keys.sort, error: removed ? nil : '未找到该配置' }
     end
 
@@ -73,20 +78,9 @@ module SuDoor
 
     # ---- 内部辅助 ----
 
-    def load_json(key, fallback, store:)
-      raw = store.read(SECTION, key, nil)
-      return fallback if raw.nil? || raw.to_s.strip.empty?
-
-      parsed = JSON.parse(raw)
-      parsed.is_a?(Hash) ? parsed : fallback
-    rescue JSON::ParserError => e
-      # 配置损坏时回退到默认值，同时留下日志便于排查，不静默吞掉错误。
-      warn "[su-door] 配置 #{key} 解析失败：#{e.message}"
-      fallback
-    end
-
     def write_json(key, value, store:)
-      store.write(SECTION, key, JSON.generate(value))
+      success = store.write(SECTION, key, JSON.generate(value))
+      raise IOError, '配置写入失败' unless success
     end
   end
 end

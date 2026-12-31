@@ -1,9 +1,8 @@
 # frozen_string_literal: true
 
 require 'sketchup.rb'
-require_relative 'version'
+require_relative '../version'
 require_relative 'pick_geometry'
-require_relative 'space'
 
 module SuDoor
   # 三种画板区域拾取工具（A 选面、B 两点、C 三点）的 SketchUp::Tool 实现。
@@ -86,6 +85,7 @@ module SuDoor
 
     def reset_state
       @points = []
+      @references = []
       @hover_ip = nil
       @hover_point = nil
       @hover_face = nil
@@ -148,7 +148,7 @@ module SuDoor
     end
 
     def click_face(view, x, y)
-      face, world_tf = pick_face(view, x, y)
+      face, world_tf, path = pick_face(view, x, y)
       if face.nil? || world_tf.nil?
         update_status('选面：未拾取到有效面，请将鼠标悬停在完整矩形面上再单击', force: true)
         return
@@ -166,6 +166,7 @@ module SuDoor
         return
       end
 
+      @references = [path.map(&:persistent_id)]
       finish_with_space(space)
     end
 
@@ -176,6 +177,7 @@ module SuDoor
         return
       end
 
+      @references[@points.length] = ip.instance_path&.to_a&.map(&:persistent_id) || []
       point = ip.position
       case @mode
       when :two_points
@@ -233,6 +235,7 @@ module SuDoor
       return false if @mode == :face || @points.empty?
 
       @points.pop
+      @references.pop
       clear_hover
       update_prompt
       true
@@ -241,17 +244,14 @@ module SuDoor
     def finish_with_space(space)
       return if @finished
 
-      depths = Space.measure(Sketchup.active_model, space)
-      space[:depth_forward_mm] = depths[:depth_forward_mm]
-      space[:depth_reverse_mm] = depths[:depth_reverse_mm]
-      space[:flipped] = false
+      region = PickGeometry.region(space, reference_ids: @references.dup)
 
       @finished = true
       clear_hover
       model = Sketchup.active_model
       model.select_tool(nil)
       callback = @on_complete || method(:default_complete)
-      callback.call(space)
+      callback.call(region)
     rescue StandardError => e
       warn "[su-door] 画板区域拾取完成后的处理失败：#{e.class}: #{e.message}\n#{e.backtrace&.first(5)&.join("\n")}"
       UI.messagebox("su-door：处理画板区域失败：#{e.message}")
@@ -306,7 +306,7 @@ module SuDoor
 
     # ---------------- 拾取辅助 ----------------
 
-    # 返回 [face, world_transform]；只接受 PickHelper 拾取路径中的第一个 Face。
+    # 返回 [face, world_transform, path]；只接受 PickHelper 拾取路径中的第一个 Face。
     # PickHelper#transformation_at 把叶子实体换算到 active_entities 坐标；
     # 在编辑上下文中 SketchUp 的 active_entities API 直接使用世界坐标，因此它就是世界变换。
     def pick_face(view, x, y)
@@ -319,7 +319,7 @@ module SuDoor
         world_tf = ph.transformation_at(i)
         next unless world_tf.is_a?(Geom::Transformation)
 
-        return [leaf, world_tf]
+        return [leaf, world_tf, ph.path_at(i)]
       end
       [nil, nil]
     rescue StandardError => e

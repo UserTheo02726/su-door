@@ -41,7 +41,7 @@ function Resolve-SketchUpExe {
 
   $keys = Get-ChildItem 'HKLM:\SOFTWARE\SketchUp' -ErrorAction SilentlyContinue |
     Where-Object { $_.PSChildName -match '^SketchUp\s+(\d{4})$' } |
-    Sort-Object { [int]$Matches[1] } -Descending
+    Sort-Object { [int]($_.PSChildName -replace '^SketchUp\s+', '') } -Descending
   foreach ($key in $keys) {
     $locKey = Join-Path $key.PSPath 'InstallLocation'
     if (-not (Test-Path $locKey)) { continue }

@@ -2,14 +2,8 @@
 
 require 'sketchup.rb'
 require_relative 'version'
-require_relative 'params'
-require_relative 'pick_geometry'
-require_relative 'layout'
-require_relative 'space'
-require_relative 'config_store'
-require_relative 'builder'
-require_relative 'pick_tool'
-require_relative 'dialog'
+require_relative 'host/pick_tool'
+require_relative 'host/dialog'
 
 module SuDoor
   # 插件主入口：注册扩展菜单与工具栏，并把三种拾取命令接到 PickTool / DialogController。
@@ -62,7 +56,12 @@ module SuDoor
         model = Sketchup.active_model
         return unless model
 
-        DialogController.close
+        return DialogController.current.focus if DialogController.current
+        if Reference.shared?(model)
+          UI.messagebox('su-door：请先退出共享组件编辑层，再从外部拾取。')
+          return false
+        end
+
         tool = PickTool.new(mode)
         @active_tool = tool
         model.select_tool(tool)
