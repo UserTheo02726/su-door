@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SuDoor 柜门生成</title>
+  <link rel="stylesheet" href="dialog.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
+            <rect x="4" y="3" width="24" height="26" rx="2.5" stroke="currentColor" stroke-width="2"/>
+            <path d="M16 4v24M5 16h22" stroke="currentColor" stroke-width="1.6" opacity=".65"/>
+            <circle cx="12.5" cy="16" r="1.3" fill="currentColor"/>
+            <circle cx="19.5" cy="16" r="1.3" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">柜门生成器</div>
+          <div class="brand-sub">SuDoor · 门板、立板与层板排布</div>
+        </div>
+      </div>
+      <div class="area-chip" title="当前拾取到的画板区域">
+        <span class="chip-dot" aria-hidden="true"></span>
+        <span id="area-chip-text">正在读取画板区域…</span>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- 左侧参数栏 -->
+      <aside class="panel left-panel" aria-label="门板参数">
+        <section class="group">
+          <h2>柜体与画板</h2>
+          <div class="field">
+            <label for="cabinet_name">柜体名称</label>
+            <input id="cabinet_name" type="text" maxlength="40" placeholder="留空则自动命名为「柜门 宽×高」" autocomplete="off">
+          </div>
+          <p class="hint">画板区域由拾取确定，界面与计算全部使用毫米（mm）。</p>
+        </section>
+
+        <section class="group">
+          <h2>网格划分</h2>
+          <div class="grid-2">
+            <div class="field">
+              <label for="cols">列数</label>
+              <input id="cols" type="number" min="1" max="9" step="1" inputmode="numeric">
+            </div>
+            <div class="field">
+              <label for="rows">行数</label>
+              <input id="rows" type="number" min="1" max="9" step="1" inputmode="numeric">
+            </div>
+            <div class="field">
+              <label for="blank_top">上留空</label>
+              <div class="unit-input">
+                <input id="blank_top" type="number" step="0.1" inputmode="decimal">
+                <span>mm</span>
+              </div>
+            </div>
+            <div class="field">
+              <label for="blank_bottom">下留空</label>
+              <div class="unit-input">
+                <input id="blank_bottom" type="number" step="0.1" inputmode="decimal">
+                <span>mm</span>
+              </div>
+            </div>
+          </div>
+          <p class="hint">行从上到下、列从左到右编号；列宽与行高可在预览下方逐项调整。</p>
+        </section>
+
+        <section class="group">
+          <h2>安装与门板</h2>
+          <div class="field">
+            <span class="label">安装方式</span>
+            <div class="segmented" role="radiogroup" aria-label="安装方式">
+              <label>
+                <input id="mount_overlay" type="radio" name="mount" value="overlay">
+                <span>外盖</span>
+              </label>
+              <label>
+                <input id="mount_inset" type="radio" name="mount" value="inset">
+                <span>内嵌</span>
+              </label>
+            </div>
+          </div>
+          <div class="grid-2 mt-8">
+            <div class="field">
+              <label for="inset_depth">内嵌深度</label>
+              <div class="unit-input">
+                <input id="inset_depth" type="number" step="0.1" inputmode="decimal">
+                <span>mm</span>
+              </div>
+            </div>
+            <div class="field">
+              <label for="door_thickness">门板厚度</label>
+              <div class="unit-input">
+                <input id="door_thickness" type="number" step="0.1" inputmode="decimal">
+                <span>mm</span>
+              </div>
+            </div>
+          </div>
+          <p class="hint">外盖门板凸出画板平面；内嵌门板退入画板平面后方，退入量由「内嵌深度」决定。</p>
+        </section>
+
+        <section class="group">
+          <h2>外盖延伸</h2>
+          <p class="hint mb-8">仅外盖生效：门板沿画板四边向外延伸的覆盖量；内嵌时延伸按 0 计算。</p>
+          <div class="grid-4">
+            <div class="field">
+              <label for="extension_top">上</label>
+              <input id="extension_top" type="number" step="0.1" inputmode="decimal">
+            </div>
+            <div class="field">
+              <label for="extension_right">右</label>
+              <input id="extension_right" type="number" step="0.1" inputmode="decimal">
+            </div>
+            <div class="field">
+              <label for="extension_bottom">下</label>
+              <input id="extension_bottom" type="number" step="0.1" inputmode="decimal">
+            </div>
+            <div class="field">
+              <label for="extension_left">左</label>
+              <input id="extension_left" type="number" step="0.1" inputmode="decimal">
+            </div>
+          </div>
+        </section>
+
+        <section class="group">
+          <h2>预留间隙</h2>
+          <div class="grid-4">
+            <div class="field">
+              <label for="gap_top">上</label>
+              <input id="gap_top" type="number" step="0.1" inputmode="decimal">
+            </div>
+            <div class="field">
+              <label for="gap_right">右</label>
+              <input id="gap_right" type="number" step="0.1" inputmode="decimal">
+            </div>
+            <div class="field">
+              <label for="gap_bottom">下</label>
+              <input id="gap_bottom" type="number" step="0.1" inputmode="decimal">
+            </div>
+            <div class="field">
+              <label for="gap_left">左</label>
+              <input id="gap_left" type="number" step="0.1" inputmode="decimal">
+            </div>
+          </div>
+          <p class="hint">门板与画板边缘、相邻门板之间的安装间隙；内部相邻间隙取两侧间隙的平均值。</p>
+        </section>
+
+        <section class="group">
+          <h2>立板与层板</h2>
+          <div class="grid-2">
+            <div class="field">
+              <label for="depth">总深</label>
+              <div class="unit-input">
+                <input id="depth" type="number" step="0.1" inputmode="decimal">
+                <span>mm</span>
+              </div>
+            </div>
+            <div class="field">
+              <label for="divider_thickness">板件厚度</label>
+              <div class="unit-input">
+                <input id="divider_thickness" type="number" step="0.1" inputmode="decimal">
+                <span>mm</span>
+              </div>
+            </div>
+          </div>
+          <div class="field mt-8">
+            <label for="divider_depth">立板 / 层板深度</label>
+            <div class="unit-input">
+              <input id="divider_depth" type="number" step="0.1" inputmode="decimal">
+              <span>mm</span>
+            </div>
+          </div>
+          <label class="checkbox mt-8" for="smart_depth">
+            <input id="smart_depth" type="checkbox">
+            <span>智能深度：立板 / 层板深度自动跟随总深</span>
+          </label>
+          <p class="hint">总深默认由向柜内发射的探测射线估算；未探测到时回退为 550 mm，可随时手动修改。立板与层板共用厚度与深度。</p>
+        </section>
+
+        <section class="group">
+          <h2>封边设置</h2>
+          <details class="subdetails" open>
+            <summary>门板封边（上 / 右 / 下 / 左，mm）</summary>
+            <div class="grid-4">
+              <div class="field">
+                <label for="edge_band_door_top">上</label>
+                <input id="edge_band_door_top" type="number" step="0.1" inputmode="decimal">
+              </div>
+              <div class="field">
+                <label for="edge_band_door_right">右</label>
+                <input id="edge_band_door_right" type="number" step="0.1" inputmode="decimal">
+              </div>
+              <div class="field">
+                <label for="edge_band_door_bottom">下</label>
+                <input id="edge_band_door_bottom" type="number" step="0.1" inputmode="decimal">
+              </div>
+              <div class="field">
+                <label for="edge_band_door_left">左</label>
+                <input id="edge_band_door_left" type="number" step="0.1" inputmode="decimal">
+              </div>
+            </div>
+          </details>
+          <details class="subdetails">
+            <summary>板件封边（上 / 右 / 下 / 左，mm）</summary>
+            <div class="grid-4">
+              <div class="field">
+                <label for="edge_band_board_top">上</label>
+                <input id="edge_band_board_top" type="number" step="0.1" inputmode="decimal">
+              </div>
+              <div class="field">
+                <label for="edge_band_board_right">右</label>
+                <input id="edge_band_board_right" type="number" step="0.1" inputmode="decimal">
+              </div>
+              <div class="field">
+                <label for="edge_band_board_bottom">下</label>
+                <input id="edge_band_board_bottom" type="number" step="0.1" inputmode="decimal">
+              </div>
+              <div class="field">
+                <label for="edge_band_board_left">左</label>
+                <input id="edge_band_board_left" type="number" step="0.1" inputmode="decimal">
+              </div>
+            </div>
+          </details>
+          <p class="hint">封边参数写入对应板件的 SuDoor 属性，第一版不改变几何尺寸。</p>
+        </section>
+      </aside>
+
+      <!-- 中间预览与排布编辑 -->
+      <section class="panel center-panel" aria-label="排布预览">
+        <div class="preview-head">
+          <div>
+            <h2>排布预览</h2>
+            <p class="hint" id="preview-sub">点击门板切换开门方向</p>
+          </div>
+          <div class="view-switch" role="tablist" aria-label="预览内容">
+            <button type="button" class="view-tab active" id="tab-doors" data-view="doors" role="tab" aria-selected="true">门板</button>
+            <button type="button" class="view-tab" id="tab-boards" data-view="boards" role="tab" aria-selected="false">板件</button>
+          </div>
+        </div>
+
+        <div class="priority-bar" id="priority-bar"></div>
+
+        <div class="plan-stage" id="plan-stage">
+          <div class="plan-canvas" id="plan-canvas"></div>
+          <div class="plan-overlay" id="plan-overlay" hidden></div>
+        </div>
+
+        <div class="editor-block">
+          <div class="editor-row" id="col-size-row"></div>
+          <div class="editor-row" id="row-size-row"></div>
+        </div>
+
+        <div class="board-controls" id="board-controls"></div>
+      </section>
+
+      <!-- 右侧摘要与配置 -->
+      <aside class="panel right-panel" aria-label="摘要与配置">
+        <div class="message-panel" id="message-panel" hidden></div>
+
+        <section class="group">
+          <h2>画板区域</h2>
+          <dl class="summary-list" id="space-summary"></dl>
+        </section>
+
+        <section class="group">
+          <h2>朝向</h2>
+          <div class="orientation-box">
+            <div class="orientation-info" id="orientation-info"></div>
+            <button type="button" class="btn btn-ghost btn-small" id="btn-flip">翻转朝向</button>
+          </div>
+          <p class="hint">外法线决定门板凸出（外盖）或退入（内嵌）的方向；翻转后「总深」切换为反侧探测值或 550 mm。</p>
+        </section>
+
+        <section class="group">
+          <h2>生成摘要</h2>
+          <dl class="summary-list" id="layout-summary"></dl>
+        </section>
+
+        <section class="group">
+          <h2>配置</h2>
+          <div class="config-row">
+            <select id="config-select" aria-label="已保存的配置"></select>
+            <button type="button" class="btn btn-ghost btn-small" id="btn-load">载入</button>
+            <button type="button" class="btn btn-ghost btn-small btn-danger-ghost" id="btn-delete">删除</button>
+          </div>
+          <div class="config-row">
+            <input id="config-name" type="text" maxlength="30" placeholder="配置名称，如「标准外盖」" autocomplete="off">
+            <button type="button" class="btn btn-ghost btn-small" id="btn-save">保存</button>
+          </div>
+          <p class="hint">保存网格、安装、延伸、间隙、板厚与封边等参数；柜体名称与开门方向不随配置保存。</p>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-note">
+        <span class="version-tag" id="version-tag">SuDoor</span>
+        所有尺寸单位：毫米（mm） · 生成结果自动成组，可单步撤销
+      </div>
+      <div class="footer-actions">
+        <button type="button" class="btn btn-secondary" id="btn-cancel">取消</button>
+        <button type="button" class="btn btn-primary" id="btn-confirm">确定生成</button>
+      </div>
+    </footer>
+  </div>
+
+  <div id="boot-error" class="boot-error" hidden></div>
+
+  <script src="dialog.js"></script>
+</body>
+</html>

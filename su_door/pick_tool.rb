@@ -1,0 +1,422 @@
+# frozen_string_literal: true
+
+require 'sketchup.rb'
+require_relative 'version'
+require_relative 'pick_geometry'
+require_relative 'space'
+
+module SuDoor
+  # 三种画板区域拾取工具（A 选面、B 两点、C 三点）的 SketchUp::Tool 实现。
+  # 纯几何校验在 PickGeometry 中完成，这里只负责鼠标/键盘状态机、状态栏提示与叠加预览，
+  # 拾取过程中不修改模型几何。
+  class PickTool
+    MODE_LABELS = { face: '选面', two_points: '两点', three_points: '三点' }.freeze
+
+    COLOR_VALID = Sketchup::Color.new(232, 112, 34)
+    COLOR_INVALID = Sketchup::Color.new(204, 58, 52)
+    COLOR_PREVIEW = Sketchup::Color.new(24, 132, 132)
+    COLOR_BASE = Sketchup::Color.new(232, 112, 34)
+    COLOR_GUIDE = Sketchup::Color.new(90, 90, 90)
+
+    def initialize(mode, on_complete: nil)
+      @mode = mode.to_sym
+      raise ArgumentError, "不支持的拾取方式：#{mode}" unless MODE_LABELS.key?(@mode)
+
+      @on_complete = on_complete
+      reset_state
+    end
+
+    # ---------------- SketchUp::Tool 回调 ----------------
+
+    def activate
+      reset_state
+      update_prompt
+      Sketchup.active_model.active_view.invalidate
+    end
+
+    def deactivate(view)
+      clear_hover
+      view.invalidate if view
+    end
+
+    def onMouseMove(_flags, x, y, view)
+      return if @finished
+
+      if @mode == :face
+        update_face_hover(view, x, y)
+      else
+        update_point_hover(view, x, y)
+      end
+      view.invalidate
+    end
+
+    def onLButtonDown(_flags, x, y, view)
+      return if @finished
+
+      if @mode == :face
+        click_face(view, x, y)
+      else
+        click_point(view, x, y)
+      end
+    end
+
+    # 按 Esc 时回退一个点；已无点可退则退出工具。返回 true 表示工具继续保留。
+    def onCancel(reason, view)
+      if reason.zero? && step_back!
+        view.invalidate
+      else
+        cancel_tool
+      end
+    end
+
+    def draw(view)
+      return if @finished
+
+      case @mode
+      when :face
+        draw_face_highlight(view)
+      else
+        draw_point_preview(view)
+      end
+    end
+
+    # ---------------- 状态机 ----------------
+
+    private
+
+    def reset_state
+      @points = []
+      @hover_ip = nil
+      @hover_point = nil
+      @hover_face = nil
+      @hover_transform = nil
+      @hover_space = nil
+      @hover_points = nil
+      @hover_valid = false
+      @finished = false
+      @last_status = nil
+    end
+
+    def clear_hover
+      @hover_ip = nil
+      @hover_point = nil
+      @hover_face = nil
+      @hover_transform = nil
+      @hover_space = nil
+      @hover_points = nil
+      @hover_valid = false
+    end
+
+    def update_face_hover(view, x, y)
+      face, world_tf = pick_face(view, x, y)
+      if face.nil? || world_tf.nil?
+        clear_hover
+        update_status("选面：#{MODE_LABELS[:face]}需要将鼠标悬停在完整矩形面上再单击")
+        return
+      end
+
+      @hover_face = face
+      @hover_transform = world_tf
+      check = PickGeometry.validate_face(face, world_tf)
+      if check[:ok]
+        space = PickGeometry.space_from_face(face, camera_up: camera_up(view), transform: world_tf)
+        if space[:ok]
+          @hover_space = space
+          @hover_points = PickGeometry.corners_of(space)
+          @hover_valid = true
+          update_status(
+            "选面：#{SuDoor.format_mm(space[:width_mm])} × #{SuDoor.format_mm(space[:height_mm])} mm 矩形面，单击确认（Esc 取消）"
+          )
+        else
+          @hover_space = nil
+          @hover_points = outer_loop_world(face, world_tf)
+          @hover_valid = false
+          update_status("选面：#{space[:reason]}")
+        end
+      else
+        @hover_space = nil
+        @hover_points = outer_loop_world(face, world_tf)
+        @hover_valid = false
+        update_status("选面：#{check[:reason]}")
+      end
+    end
+
+    def update_point_hover(view, x, y)
+      ip = safe_input_point(view, x, y)
+      @hover_ip = ip
+      @hover_point = ip && ip.valid? && ip.position ? ip.position : nil
+    end
+
+    def click_face(view, x, y)
+      face, world_tf = pick_face(view, x, y)
+      if face.nil? || world_tf.nil?
+        update_status('选面：未拾取到有效面，请将鼠标悬停在完整矩形面上再单击', force: true)
+        return
+      end
+
+      space = PickGeometry.space_from_face(face, camera_up: camera_up(view), transform: world_tf)
+      unless space[:ok]
+        @hover_face = face
+        @hover_transform = world_tf
+        @hover_space = nil
+        @hover_points = outer_loop_world(face, world_tf)
+        @hover_valid = false
+        update_status("选面：#{space[:reason]}", force: true)
+        view.invalidate
+        return
+      end
+
+      finish_with_space(space)
+    end
+
+    def click_point(view, x, y)
+      ip = safe_input_point(view, x, y)
+      unless ip && ip.valid? && ip.position
+        update_status("#{MODE_LABELS[@mode]}：未拾取到有效点，请将鼠标移到模型表面或角点上再单击", force: true)
+        return
+      end
+
+      point = ip.position
+      case @mode
+      when :two_points
+        click_two_points(view, point)
+      when :three_points
+        click_three_points(view, point)
+      end
+    end
+
+    def click_two_points(view, point)
+      if @points.empty?
+        @points << point
+        update_prompt
+        view.invalidate
+        return
+      end
+
+      space = PickGeometry.two_points(@points[0], point, view_direction: view.camera.direction)
+      if space[:ok]
+        finish_with_space(space)
+      else
+        # 仅重取第二点：保留第一个点，等待用户重新点取对角点 2。
+        @hover_point = point
+        update_status("两点：#{space[:reason]}", force: true)
+      end
+    end
+
+    def click_three_points(view, point)
+      case @points.size
+      when 0
+        @points << point
+        update_prompt
+      when 1
+        check = PickGeometry.check_base_edge(@points[0], point)
+        if check[:ok]
+          @points << point
+          update_prompt
+        else
+          update_status("三点：#{check[:reason]}", force: true)
+        end
+      when 2
+        space = PickGeometry.three_points(@points[0], @points[1], point, view_direction: view.camera.direction)
+        if space[:ok]
+          finish_with_space(space)
+        else
+          # 底边保持不动，等待用户重新点取第三个点。
+          @hover_point = point
+          update_status("三点：#{space[:reason]}", force: true)
+        end
+      end
+      view.invalidate
+    end
+
+    def step_back!
+      return false if @mode == :face || @points.empty?
+
+      @points.pop
+      clear_hover
+      update_prompt
+      true
+    end
+
+    def finish_with_space(space)
+      return if @finished
+
+      depths = Space.measure(Sketchup.active_model, space)
+      space[:depth_forward_mm] = depths[:depth_forward_mm]
+      space[:depth_reverse_mm] = depths[:depth_reverse_mm]
+      space[:flipped] = false
+
+      @finished = true
+      clear_hover
+      model = Sketchup.active_model
+      model.select_tool(nil)
+      callback = @on_complete || method(:default_complete)
+      callback.call(space)
+    rescue StandardError => e
+      warn "[SuDoor] 画板区域拾取完成后的处理失败：#{e.class}: #{e.message}\n#{e.backtrace&.first(5)&.join("\n")}"
+      UI.messagebox("SuDoor：处理画板区域失败：#{e.message}")
+    end
+
+    def default_complete(space)
+      SuDoor::DialogController.open_for_space(space)
+    end
+
+    def cancel_tool
+      @finished = true
+      clear_hover
+      Sketchup.active_model.select_tool(nil)
+      Sketchup.set_status_text('SuDoor：已取消拾取')
+    rescue StandardError => e
+      warn "[SuDoor] 取消拾取失败：#{e.message}"
+    end
+
+    def update_prompt
+      update_status(prompt_text, force: true)
+    end
+
+    def prompt_text
+      label = MODE_LABELS[@mode]
+      case @mode
+      when :face
+        '选面：将鼠标悬停在完整矩形面上，单击确认（Esc 取消）'
+      when :two_points
+        if @points.empty?
+          '两点：单击矩形门板的一角作为对角点 1（Esc 取消）'
+        else
+          '两点：单击对角点 2，水平投影为宽、沿蓝轴距离为高（Esc 重取第 1 点）'
+        end
+      when :three_points
+        case @points.size
+        when 0
+          '三点：单击底边起点 1（Esc 取消）'
+        when 1
+          '三点：单击底边终点 2（Esc 重取第 1 点）'
+        else
+          '三点：单击底边上方任意点 3，取到基线的垂距为高（Esc 重取第 2 点）'
+        end
+      end
+    end
+
+    def update_status(text, force: false)
+      return if !force && text == @last_status
+
+      @last_status = text
+      Sketchup.set_status_text(text.to_s)
+    end
+
+    # ---------------- 拾取辅助 ----------------
+
+    # 返回 [face, world_transform]；只接受 PickHelper 拾取路径中的第一个 Face。
+    # PickHelper#transformation_at 把叶子实体换算到 active_entities 坐标；
+    # 在编辑上下文中 SketchUp 的 active_entities API 直接使用世界坐标，因此它就是世界变换。
+    def pick_face(view, x, y)
+      ph = view.pick_helper
+      ph.do_pick(x, y)
+      ph.count.to_i.times do |i|
+        leaf = ph.leaf_at(i)
+        next unless leaf.is_a?(Sketchup::Face)
+
+        world_tf = ph.transformation_at(i)
+        next unless world_tf.is_a?(Geom::Transformation)
+
+        return [leaf, world_tf]
+      end
+      [nil, nil]
+    rescue StandardError => e
+      warn "[SuDoor] 拾取面失败：#{e.class}: #{e.message}"
+      [nil, nil]
+    end
+
+    def safe_input_point(view, x, y)
+      ip = view.inputpoint(x, y)
+      ip && ip.valid? ? ip : nil
+    rescue StandardError => e
+      warn "[SuDoor] 拾取点失败：#{e.class}: #{e.message}"
+      nil
+    end
+
+    def camera_up(view)
+      up = view.camera.up
+      Geom::Vector3d.new(up.x, up.y, up.z)
+    rescue StandardError
+      nil
+    end
+
+    def outer_loop_world(face, world_tf)
+      face.outer_loop.vertices.map { |v| v.position.transform(world_tf) }
+    rescue StandardError
+      nil
+    end
+
+    # ---------------- 叠加绘制（不写入模型） ----------------
+
+    def draw_face_highlight(view)
+      points = @hover_points
+      return unless points && points.size >= 3
+
+      color = @hover_valid ? COLOR_VALID : COLOR_INVALID
+      draw_loop(view, points, color, @hover_valid ? 3 : 2)
+      draw_markers(view, points, @hover_valid ? 6 : 5, @hover_valid ? COLOR_VALID : COLOR_INVALID)
+    end
+
+    def draw_point_preview(view)
+      draw_markers(view, @points, 9, COLOR_BASE)
+
+      if @hover_point
+        draw_markers(view, [@hover_point], 7, COLOR_GUIDE)
+      end
+
+      case @mode
+      when :two_points
+        return unless @points.size == 1 && @hover_point
+
+        preview = PickGeometry.two_points(@points[0], @hover_point, view_direction: view.camera.direction)
+        if preview[:ok]
+          draw_loop(view, PickGeometry.corners_of(preview), COLOR_PREVIEW, 2)
+        else
+          draw_segment(view, @points[0], @hover_point, COLOR_GUIDE, 1)
+        end
+      when :three_points
+        if @points.size == 1 && @hover_point
+          draw_segment(view, @points[0], @hover_point, COLOR_GUIDE, 1)
+        elsif @points.size == 2
+          draw_segment(view, @points[0], @points[1], COLOR_BASE, 3)
+          return unless @hover_point
+
+          preview = PickGeometry.three_points(@points[0], @points[1], @hover_point, view_direction: view.camera.direction)
+          if preview[:ok]
+            draw_loop(view, PickGeometry.corners_of(preview), COLOR_PREVIEW, 2)
+          else
+            draw_segment(view, @points[0], @hover_point, COLOR_GUIDE, 1)
+            draw_segment(view, @points[1], @hover_point, COLOR_GUIDE, 1)
+          end
+        end
+      end
+    end
+
+    def draw_loop(view, points, color, width)
+      return unless points && points.size >= 2
+
+      view.drawing_color = color
+      view.line_width = width
+      view.draw(GL_LINE_LOOP, points)
+    end
+
+    def draw_segment(view, a, b, color, width)
+      return unless a && b
+
+      view.drawing_color = color
+      view.line_width = width
+      view.draw(GL_LINES, [a, b])
+    end
+
+    def draw_markers(view, points, size, color)
+      return unless points && !points.empty?
+
+      view.draw_points(points, size, 2, color)
+    rescue StandardError
+      # 标记点仅用于提示，绘制失败不影响拾取。
+      nil
+    end
+  end
+end

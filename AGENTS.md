@@ -4,36 +4,39 @@
 
 ## 1. 项目概述与技术栈
 
-- **项目名称**：su-door（暂定）
-- **项目定位**：SketchUp 柜子门板生成插件（开发中）
-- **当前状态**：仓库初始化阶段，尚无源码实现。下表中的技术栈为已确认或规划中的选型，最终确定或调整后须同步更新本节。
+- **项目名称**：su-door
+- **项目定位**：SketchUp 柜子门板生成插件
+- **当前状态**：第一版核心生成器已实现（`v0.1.0`），已在 SketchUp 2026 实测；SketchUp 2024 / 2025 尚未实机验证。当前范围不含拉手 / 铰链模型、模板库、参数化联动与二次编辑。
 
 | 项目 | 选型 | 状态 |
 | --- | --- | --- |
 | 目标平台 | SketchUp 2024 及以上（本机实测版本 SketchUp 2026） | 已确认 |
-| 插件语言 | Ruby（SketchUp Ruby API） | 规划中 |
-| 界面形式 | 扩展菜单 / 工具栏 + `UI::HtmlDialog`（本地 HTML/CSS/JS） | 规划中 |
-| 配置存储 | `Sketchup.write_default` / `Sketchup.read_default` | 规划中 |
-| 打包产物 | `.rbz` 插件包 | 规划中 |
+| 插件语言 | Ruby（SketchUp Ruby API） | 已实现 |
+| 界面形式 | 扩展菜单 / 工具栏 + `UI::HtmlDialog`（本地 HTML/CSS/JS） | 已实现 |
+| 配置存储 | `Sketchup.write_default` / `Sketchup.read_default` | 已实现 |
+| 打包产物 | `.rbz` 插件包 | 已实现（`tools/package.ps1`） |
 
 ## 2. 目录结构规范
 
-当前仓库仅包含初始化文档；以下为约定的目标结构，随实现逐步创建：
+当前仓库结构（新增顶层目录或调整结构时须同步更新本节与 `README.md`）：
 
 ```text
 su-door/
-├─ su_door.rb                 # 插件入口：注册扩展、菜单、工具栏
+├─ su_door.rb                 # 插件入口：注册 SketchUp 扩展
 ├─ su_door/                   # 插件主体代码
+│  ├─ main.rb                 # 菜单、工具栏与命令装配
 │  ├─ ui/                     # HtmlDialog 前端资源（纯本地，无 CDN）
-│  └─ ...                     # 计算、拾取、生成、配置等模块
-├─ test/                      # 自动化测试
-├─ tools/                     # 开发加载、构建、打包脚本
+│  ├─ icons/                  # 本地 24px / 32px 工具栏图标
+│  └─ ...                     # 参数、拾取、布局、深度探测、生成、配置、面板等模块
+├─ test/                      # 自动化测试（run_tests.rb 汇总运行 *_test.rb）
+├─ tools/                     # 开发加载、测试、打包脚本
 ├─ AGENTS.md
 ├─ README.md
+├─ .gitattributes
 └─ .gitignore
 ```
 
-- 插件入口固定为根目录的 `su_door.rb`，主体代码放在 `su_door/` 目录，两者一起打包。
+- 插件入口固定为根目录的 `su_door.rb`，主体代码放在 `su_door/` 目录，两者一起打包（`tools/package.ps1`）。
 - 纯计算逻辑与 SketchUp API 调用应分模块存放，保证计算层可独立测试。
 - `su_door/ui/` 下的前端资源必须全部本地化，禁止引用外部 CDN 或远程脚本。
 - 临时文件、构建产物（如 `build/`、`dist/`、`*.rbz`）不得提交到仓库。
@@ -75,7 +78,12 @@ su-door/
 
 ## 5. 开发、构建与测试验证流程
 
-当前仓库为空，尚无可用脚本与命令；相关脚本创建后须在本节补充具体命令。
+当前可用命令（PowerShell）：
+
+- 自动化测试：`pwsh -NoProfile -ExecutionPolicy Bypass -File tools/test.ps1`（通过 `-RubyStartup` 启动本机 SketchUp 运行 `test/run_tests.rb`，结果写入 `tmp/test_result.txt`）。
+- 打包 RBZ：`pwsh -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1`（输出 `dist/su_door-<version>.rbz` 并回读校验条目，仅允许写入工作区内）。
+- 开发加载：在 SketchUp Ruby 控制台执行 `load '<工作区>/tools/dev_load.rb'`，然后从菜单 **扩展 → SuDoor 柜门生成** 使用。
+- 前端语法检查：`node --check su_door/ui/dialog.js`。
 
 约定的开发流程：
 
@@ -90,6 +98,7 @@ su-door/
 - 禁止全局安装工具链或修改全局环境变量；构建与测试不得污染本机环境。
 - 运行期插件配置通过 `Sketchup.write_default` 写入插件专属 section，不向插件安装目录写运行期文件。
 - 目标兼容 SketchUp 2024+，本机以 SketchUp 2026 为实测环境；若某项改动无法在目标版本验证，须在提交说明或汇报中注明。
+- 本机第三方插件会覆盖部分核心方法（例如使 `Array#sum` 在空数组或带块调用时返回 `nil`），插件代码与测试应使用 `SuDoor.total` 等自有辅助方法，不依赖被覆盖的行为；测试配置存储时使用内存替身，不读写用户真实首选项。
 
 ## 6. Git 提交规范与分支约定
 
