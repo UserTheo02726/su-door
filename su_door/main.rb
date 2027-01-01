@@ -4,16 +4,34 @@ require 'sketchup.rb'
 require_relative 'version'
 require_relative 'host/pick_tool'
 require_relative 'host/dialog'
+require_relative 'host/swing_overlay'
 
 module SuDoor
   module Main
     ICON_DIR = File.join(__dir__, 'icons')
     COMMAND_NAME = 'su-door 柜体门板'
 
+    if defined?(Sketchup::AppObserver)
+      class OverlayObserver < Sketchup::AppObserver
+        def expectsStartupModelNotifications
+          true
+        end
+
+        def onNewModel(model)
+          SuDoor::Main.register_overlay_for(model)
+        end
+
+        def onOpenModel(model)
+          SuDoor::Main.register_overlay_for(model)
+        end
+      end
+    end
+
     class << self
       attr_reader :command, :toolbar
 
       def setup
+        setup_overlays
         return if setup?
 
         @command = UI::Command.new(COMMAND_NAME) { start_pick }
@@ -26,6 +44,45 @@ module SuDoor
         @toolbar.add_item(@command)
         @toolbar.show
         @toolbar.restore if @toolbar.respond_to?(:restore)
+      end
+
+      def setup_overlays
+        register_overlay_for(Sketchup.active_model) if Sketchup.respond_to?(:active_model)
+        return if @overlay_observer
+        return unless defined?(OverlayObserver) && Sketchup.respond_to?(:add_observer)
+
+        @overlay_observer = OverlayObserver.new
+        Sketchup.add_observer(@overlay_observer)
+      rescue StandardError => e
+        warn "[su-door] 注册门板开向叠加层生命周期失败：#{e.class}: #{e.message}"
+      end
+
+      def register_overlay_for(model)
+        return nil unless defined?(SwingOverlay) && SwingOverlay.supported?
+        return nil unless model && model.respond_to?(:overlays)
+
+        overlays = model.overlays
+        return nil unless overlays && overlays.respond_to?(:add)
+
+        existing = existing_overlay(overlays)
+        return existing if existing
+
+        overlay = SwingOverlay.new
+        overlays.add(overlay)
+        overlay.enabled = true if overlay.respond_to?(:enabled=)
+        overlay
+      rescue StandardError => e
+        warn "[su-door] 注册门板开向叠加层失败：#{e.class}: #{e.message}"
+        nil
+      end
+
+      def existing_overlay(overlays)
+        return nil unless overlays.respond_to?(:each)
+
+        overlays.each do |overlay|
+          return overlay if overlay.respond_to?(:id) && overlay.id == SwingOverlay::OVERLAY_ID
+        end
+        nil
       end
 
       def setup?

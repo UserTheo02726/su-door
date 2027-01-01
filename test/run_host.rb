@@ -5,6 +5,7 @@ raise '仅限独立 Ruby 进程' if defined?(Sketchup)
 
 $LOAD_PATH.unshift(File.join(__dir__, 'host_stub'))
 require_relative 'host_bridge_test'
+require_relative 'swing_overlay_test'
 
 T.test('output/v1 写入计划保留多行差宽、实际开向与正交进退量') do
   session = SuDoor::Session.new(T.region(900.5))
