@@ -3,17 +3,17 @@
 require 'json'
 require_relative 'test_helper'
 require_relative '../su_door/host/builder'
-require_relative '../su_door/core/session'
+require_relative '../su_door/host/reference'
 
-T.test('外盖生成 6 个独立实体，尺寸、净体积、开向、属性和批次可读，整批单步撤销') do
+T.test('延伸 18 mm 生成 6 个独立实体，尺寸、净体积、开向、属性和批次可读，整批单步撤销') do
   model = Sketchup.active_model
   before = model.entities.size
   session = SuDoor::Session.new(T.region(764.0, 1084.0))
-  T.set(session, 'basis', 'opening')
+  T.set(session, 'extension.left', 18)
   T.set(session, 'cols', 3)
   T.set(session, 'rows', 2)
   session.check_generation!(6)
-  result = SuDoor::Builder.build(session.state)
+  result = T.build(session)
   begin
     doors = model.selection.grep(Sketchup::Group)
     T.assert_equal(6, result['count'])
@@ -25,6 +25,7 @@ T.test('外盖生成 6 个独立实体，尺寸、净体积、开向、属性和
       edges = group.entities.grep(Sketchup::Edge)
       T.assert_equal(2, edges.size)
       edges.each do |edge|
+        T.assert_equal([0, 0, 0], edge.material.color.to_a.first(3))
         T.assert_equal('Dash', edge.layer.line_style.name)
         T.assert_equal('opening', edge.layer.get_attribute('su-door', 'role'))
         T.assert(edge.layer != body.layer)
@@ -32,10 +33,9 @@ T.test('外盖生成 6 个独立实体，尺寸、净体积、开向、属性和
       end
       T.assert_in_delta(264.0 * 557.0 * 18.0 / 25.4**3, body.volume, 0.01)
       attrs = group.attribute_dictionary('su-door')
-      T.assert_equal(%w[basis batch_id door_id mount opening schema_version size_mm], attrs.keys.sort)
+      T.assert_equal(%w[batch_id door_id opening schema_version size_mm], attrs.keys.sort)
       T.assert_equal(result['batch_id'], attrs['batch_id'])
-      T.assert_equal('opening', attrs['basis'])
-      T.assert_equal('overlay', attrs['mount'])
+      T.assert_equal(1, attrs['schema_version'])
       T.assert_equal({ 'w' => 264.0, 'h' => 557.0, 'thickness' => 18.0 }, JSON.parse(attrs['size_mm']))
       attrs['door_id']
     end
@@ -54,10 +54,10 @@ end
 
 T.test('精确值写入属性，门板与预览同宽') do
   session = SuDoor::Session.new(T.region(710.85, 275.87))
-  T.set(session, 'basis', 'opening')
+  T.set(session, 'extension.left', 18)
   T.set(session, 'cols', 4)
   T.set(session, 'door_thickness', 18.1234)
-  SuDoor::Builder.build(session.state)
+  T.build(session)
   begin
     door = Sketchup.active_model.selection.first
     size = JSON.parse(door.get_attribute('su-door', 'size_mm'))
@@ -69,29 +69,33 @@ T.test('精确值写入属性，门板与预览同宽') do
   end
 end
 
-T.test('内嵌门面进退量与翻转方向一致') do
-  session = SuDoor::Session.new(T.region)
-  T.set(session, 'basis', 'opening')
-  T.set(session, 'mount', 'inset')
-  T.set(session, 'offset', -3.0)
-  session.apply('type' => 'flip')
-  SuDoor::Builder.build(session.state)
-  begin
-    door = Sketchup.active_model.selection.find { |group| group.name == '门板 1-1 左开' }
-    T.assert(T.p_close?(door.transformation.origin, T.mm_point(898, -21, 2)))
-    T.assert(T.p_close?(T.mm_point(0, 0, 18).transform(door.transformation), T.mm_point(898, -3, 2)))
-    T.assert_equal('inset', door.get_attribute('su-door', 'mount'))
-  ensure
-    Sketchup.undo
+[-18.0, -21.0, 4.5].each do |offset|
+  T.test("output/v1 进退量 #{offset} mm 沿拾取法线定位背面，正面及开向线再加厚度") do
+    session = SuDoor::Session.new(T.region)
+    T.set(session, 'offset', offset)
+    T.build(session)
+    begin
+      door = Sketchup.active_model.selection.find { |group| group.name == '门板 1-1 左开' }
+      T.assert(T.p_close?(door.transformation.origin, T.mm_point(2, -offset, 2)))
+      front = T.mm_point(0, 0, 18).transform(door.transformation)
+      T.assert(T.p_close?(front, T.mm_point(2, -offset - 18, 2)))
+      door.entities.grep(Sketchup::Edge).each do |edge|
+        edge.vertices.each do |vertex|
+          point = vertex.position.transform(door.transformation)
+          T.assert_in_delta(-offset - 18, SuDoor.inch_to_mm(point.y), 1e-6)
+        end
+      end
+    ensure
+      Sketchup.undo
+    end
   end
 end
 
 T.test('第二扇写属性失败时回滚整批实体及新增材质') do
   model = Sketchup.active_model
   before = [model.entities.size, model.materials.size, model.layers.size]
-  state = SuDoor::Session.new(T.region).state
-  state['layout']['doors'].last.delete('id')
-  T.assert_raises(KeyError) { SuDoor::Builder.build(state) }
+  error = T.assert_raises(RuntimeError) { T.build(SuDoor::Session.new(T.region), builder: T.failing_builder) }
+  T.assert_equal('第二扇写入失败', error.message)
   T.assert_equal(before, [model.entities.size, model.materials.size, model.layers.size])
 end
 
@@ -102,7 +106,7 @@ T.test('同名材质已有颜色保持原值') do
   material.color = Sketchup::Color.new(10, 20, 30)
   model.commit_operation
   begin
-    SuDoor::Builder.build(SuDoor::Session.new(T.region).state)
+    T.build(SuDoor::Session.new(T.region))
     T.assert_equal([10, 20, 30], material.color.to_a.first(3))
     Sketchup.undo
   ensure
@@ -122,7 +126,7 @@ T.test('用户同名标签和辅助线保留不动，开向线使用独立标签
     before = model.layers.size
     session = SuDoor::Session.new(T.region)
     session.apply('type' => 'opening', 'id' => '1-1', 'opening' => 'up')
-    SuDoor::Builder.build(session.state)
+    T.build(session)
     begin
       group = model.selection.find { |item| item.name == '门板 1-1 上翻' }
       lines = group.entities.grep(Sketchup::Edge)

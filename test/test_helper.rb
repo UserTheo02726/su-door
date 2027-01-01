@@ -52,7 +52,7 @@ module SuDoorTest
 
   def self.region(width = 900.0, height = 720.0)
     {
-      'mode' => 'two_points', 'origin_mm' => [0.0, 0.0, 0.0], 'flipped' => false,
+      'mode' => 'two_points', 'origin_mm' => [0.0, 0.0, 0.0],
       'u' => [1.0, 0.0, 0.0], 'v' => [0.0, 0.0, 1.0], 'n' => [0.0, -1.0, 0.0],
       'width_mm' => width, 'height_mm' => height, 'reference_ids' => []
     }
@@ -60,6 +60,24 @@ module SuDoorTest
 
   def self.set(session, field, value)
     session.apply('type' => 'set', 'field' => field, 'value' => value)
+  end
+
+  def self.build(session, builder: SuDoor::Builder)
+    reference = SuDoor::Reference.new(Sketchup.active_model, session.state['region'])
+    builder.build(session, reference)
+  ensure
+    reference&.close
+  end
+
+  # 只替换本用例的写入器副本，明确在第二扇已建模后注入故障。
+  def self.failing_builder
+    builder = SuDoor::Builder.dup
+    builder.define_singleton_method(:write_attributes) do |group, door, batch|
+      raise '第二扇写入失败' if door['label'] == '1-2'
+
+      SuDoor::Builder.write_attributes(group, door, batch)
+    end
+    builder
   end
 
   def self.mm_point(x_mm, y_mm, z_mm)

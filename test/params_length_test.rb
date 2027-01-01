@@ -30,12 +30,12 @@ T.test('外包变化按人工净宽比例分配，不按显示值重算') do
   T.assert_in_delta(300.12345678 * 895.0 / 894.0, session.state['layout']['widths'][0], 1e-10)
 end
 
-T.test('冲突指出受阻列和差额，拒绝越界、无效索引及单行定尺') do
+T.test('冲突指出编辑列和差额，拒绝越界、无效索引及单行定尺') do
   session = SuDoor::Session.new(T.region)
   before = session.state
   intent = { 'type' => 'resize', 'axis' => 'col', 'index' => 0, 'value' => 944.0 }
   error = session.apply(intent)['error']
-  T.assert_equal(['col', 1, 50.0], error.values_at('target', 'index', 'delta_mm'))
+  T.assert_equal(['col', 0, 50.0], error.values_at('target', 'index', 'delta_mm'))
   [{ 'index' => -1 }, { 'index' => 2 }, { 'axis' => 'row' }, { 'value' => 'NaN' },
    { 'value' => -50 }, { 'value' => 0 }].each do |change|
     T.assert(!session.apply(intent.merge(change))['ok'])

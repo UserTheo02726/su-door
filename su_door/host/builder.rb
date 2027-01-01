@@ -2,7 +2,7 @@
 
 require 'json'
 require 'securerandom'
-require_relative '../version'
+require_relative '../core/session'
 
 module SuDoor
   module Builder
@@ -15,10 +15,35 @@ module SuDoor
 
     module_function
 
-    # 调用方已复核取区和布局。所有模型变更都在同一操作中完成。
-    def build(state)
+    # v1 不重复存放坐标和折线，按同一快照的门扇标识关联已校验的布局。
+    def plan(session)
+      state = session.state
+      output = session.output
+      raise Rejected.new('invalid', 'schema') unless output['schema'] == 'su-door/output/v1'
+
+      back, thickness = output.values_at('offset_mm', 'thickness_mm')
+      layout = state.fetch('layout').fetch('doors')
+      unless output['door_count'] == layout.size && output['doors'].size == layout.size &&
+             output['mark_line_count'] == 2 * layout.size
+        raise Rejected.new('count', 'grid')
+      end
+
+      output.fetch('doors').map.with_index do |door, i|
+        cell = layout.fetch(i)
+        unless door['label'] == cell['id'] && cell['mark'].size == 3 &&
+               cell['z0'] == back && cell['z1'] == back + thickness
+          raise Rejected.new('door', door['label'])
+        end
+        door.merge('x' => cell['x'], 'y' => cell['y'], 'mark' => cell['mark'],
+                   'offset_mm' => back, 'thickness_mm' => thickness)
+      end
+    end
+
+    def build(session, reference)
+      reference.check!
       model = Sketchup.active_model
-      frame = world_transformation(state.fetch('region'))
+      doors = plan(session)
+      frame = world_transformation(session.state.fetch('region'))
       batch = SecureRandom.uuid
       groups = []
       raise '无法启动生成操作' unless model.start_operation('su-door 生成柜门', true)
@@ -26,10 +51,11 @@ module SuDoor
       begin
         material = door_material(model)
         tag = marking_tag(model)
-        state.fetch('layout').fetch('doors').each do |door|
-          group = add_door(model.active_entities, frame, door, state['params']['door_thickness'], material)
-          add_mark(group, door, state['params']['door_thickness'], tag)
-          write_attributes(group, door, state.fetch('params'), batch)
+        ink = marking_material(model)
+        doors.each do |door|
+          group = add_door(model.active_entities, frame, door, material)
+          add_mark(group, door, tag, ink)
+          write_attributes(group, door, batch)
           groups << group
         end
         raise '无法提交门板' unless model.commit_operation
@@ -48,28 +74,37 @@ module SuDoor
       Geom::Transformation.axes(origin, region.fetch('u'), region.fetch('v'), region.fetch('n'))
     end
 
-    def add_door(entities, frame, door, thickness, material)
+    def placement(frame, door)
+      offset = door.values_at('x', 'y', 'offset_mm').map { |mm| SuDoor.mm_to_inch(mm) }
+      frame * Geom::Transformation.translation(offset)
+    end
+
+    def corners(door, depth)
+      width = SuDoor.mm_to_inch(door['w_mm'])
+      height = SuDoor.mm_to_inch(door['h_mm'])
+      z = SuDoor.mm_to_inch(depth)
+      [[0, 0, z], [width, 0, z], [width, height, z], [0, height, z]]
+    end
+
+    def add_door(entities, frame, door, material)
       group = entities.add_group
-      group.name = "门板 #{door['id']} #{OPENING_LABELS.fetch(door['opening'])}"
-      offset = door.values_at('x', 'y', 'z0').map { |mm| SuDoor.mm_to_inch(mm) }
-      group.transformation = frame * Geom::Transformation.translation(offset)
+      group.name = "门板 #{door['label']} #{OPENING_LABELS.fetch(door['swing'])}"
+      group.transformation = placement(frame, door)
       # 开向线留在门扇容器里，实体单独成组，避免线段切开门面或破坏封闭性。
       body = group.entities.add_group
       body.name = '门板实体'
       body.layer = entities.model.layers[0]
-      width = SuDoor.mm_to_inch(door['w'])
-      height = SuDoor.mm_to_inch(door['h'])
-      face = body.entities.add_face([0, 0, 0], [width, 0, 0], [width, height, 0], [0, height, 0])
+      face = body.entities.add_face(corners(door, 0))
       raise '无法创建门板底面' unless face
 
       face.reverse! if face.normal.z.negative?
-      face.pushpull(SuDoor.mm_to_inch(thickness))
+      face.pushpull(SuDoor.mm_to_inch(door['thickness_mm']))
       raise '无法构建封闭实体' unless solid?(body)
 
       group.material = material
       group
     rescue StandardError => e
-      raise "门板 #{door['id']}（#{door['w']} × #{door['h']} mm）生成失败，#{e.message}"
+      raise "门板 #{door['label']}（#{door['w_mm']} × #{door['h_mm']} mm）生成失败，#{e.message}"
     end
 
     def marking_tag(model)
@@ -91,18 +126,36 @@ module SuDoor
       layer = layers.add(name)
       layer.set_attribute(DICT, 'role', 'opening')
       layer.line_style = style
+      layer.color = Sketchup::Color.new(0, 0, 0)
       layer
     end
 
-    def add_mark(group, door, thickness, tag)
-      points = door.fetch('mark').map do |x, y|
-        Geom::Point3d.new(SuDoor.mm_to_inch(x), SuDoor.mm_to_inch(y), SuDoor.mm_to_inch(thickness))
+    def marking_material(model)
+      owned = model.materials.find do |material|
+        material.get_attribute(DICT, 'role') == 'opening' && material.color.to_a.first(3) == [0, 0, 0]
       end
-      points.each_cons(2) do |a, b|
+      return owned if owned
+
+      material = model.materials.add('su-door 开向线')
+      material.set_attribute(DICT, 'role', 'opening')
+      material.color = Sketchup::Color.new(0, 0, 0)
+      material
+    end
+
+    def mark_points(door)
+      z = SuDoor.mm_to_inch(door['thickness_mm'])
+      door.fetch('mark').map do |x, y|
+        Geom::Point3d.new(SuDoor.mm_to_inch(x), SuDoor.mm_to_inch(y), z)
+      end
+    end
+
+    def add_mark(group, door, tag, ink)
+      mark_points(door).each_cons(2) do |a, b|
         edge = group.entities.add_line(a, b)
-        raise "门板 #{door['id']} 的开向线创建失败" unless edge&.valid?
+        raise "门板 #{door['label']} 的开向线创建失败" unless edge&.valid?
 
         edge.layer = tag
+        edge.material = ink
       end
     end
 
@@ -112,15 +165,13 @@ module SuDoor
       definition.respond_to?(:manifold?) ? definition.manifold? : group.manifold?
     end
 
-    def write_attributes(group, door, params, batch)
-      size = door.slice('w', 'h').merge('thickness' => params.fetch('door_thickness'))
+    def write_attributes(group, door, batch)
+      size = { 'w' => door['w_mm'], 'h' => door['h_mm'], 'thickness' => door['thickness_mm'] }
       group.set_attribute(DICT, 'schema_version', SCHEMA_VERSION)
       group.set_attribute(DICT, 'batch_id', batch)
-      group.set_attribute(DICT, 'door_id', "#{batch}/#{door.fetch('id')}")
+      group.set_attribute(DICT, 'door_id', "#{batch}/#{door.fetch('label')}")
       group.set_attribute(DICT, 'size_mm', JSON.generate(size))
-      group.set_attribute(DICT, 'opening', door.fetch('opening'))
-      group.set_attribute(DICT, 'basis', params.fetch('basis'))
-      group.set_attribute(DICT, 'mount', params.fetch('mount'))
+      group.set_attribute(DICT, 'opening', door.fetch('swing'))
     end
 
     def door_material(model)

@@ -8,9 +8,11 @@ module SuDoor
     attr_reader :state
 
     def initialize(region)
+      @undo = []
+      @redo = []
       params = Params.defaults
       @state = { 'region' => region, 'params' => params, 'revision' => 0, 'layout' => nil,
-                 'selection' => [], 'can_pair' => false }
+                 'selection' => [], 'can_pair' => false, 'can_undo' => false, 'can_redo' => false }
       @state['layout'] = Layout.compute(region, params)
     rescue Rejected => e
       @state['error'] = e.details
@@ -22,11 +24,20 @@ module SuDoor
       region = @state['region']
       reset_selection = false
       case intent.fetch('type')
+      when 'undo'
+        return restore(@undo, @redo)
+      when 'redo'
+        return restore(@redo, @undo)
       when 'select'
         return select_doors(intent)
       when 'set'
-        params = Params.edit(params, intent)
-        candidate = Layout.compute(region, params, layout)
+        if intent['field'] == 'widths' || (intent.key?('widths') && !intent.key?('field'))
+          candidate = with_widths(region, params, layout, intent.fetch('widths', intent['value']))
+        else
+          params = Params.edit(params, intent)
+          candidate = Layout.compute(region, params, layout)
+          candidate = with_widths(region, params, candidate, intent['widths']) if intent.key?('widths')
+        end
         reset_selection = grid_changed?(params)
         check_grid_change!(layout, candidate) if layout && reset_selection && !intent['confirmed']
       when 'resize'
@@ -56,8 +67,9 @@ module SuDoor
       end
 
       if candidate != layout || params != @state['params'] || region != @state['region']
-        @state = @state.merge('region' => region, 'params' => params, 'layout' => candidate,
-                              'revision' => @state['revision'] + 1)
+        @undo << @state
+        @redo.clear
+        publish(@state.merge('region' => region, 'params' => params, 'layout' => candidate))
         @state.delete('error') if candidate
         @state.merge!('selection' => [], 'can_pair' => false) if reset_selection
       end
@@ -81,6 +93,43 @@ module SuDoor
     end
 
     private
+
+    # 快照只替换不原地编辑。撤销也要递增版本，避免迟到的请求命中旧版本。
+    def publish(snapshot)
+      @state = snapshot.merge('revision' => @state['revision'] + 1,
+                              'can_undo' => !@undo.empty?, 'can_redo' => !@redo.empty?)
+    end
+
+    def restore(source, destination)
+      unless source.empty?
+        destination << @state
+        publish(source.pop)
+      end
+      { 'ok' => true }
+    end
+
+    def with_widths(region, params, layout, raw)
+      unless layout && raw.is_a?(Array) && raw.size == params['cols']
+        raise Rejected.new('count', 'widths')
+      end
+
+      widths = raw.map.with_index do |value, i|
+        width = Params.number(value, 'widths')
+        raise Rejected.new('positive', 'col', index: i, delta_mm: -width) unless width.positive?
+
+        delta = (width - layout['widths'][i]).abs
+        if layout['locks']['col'][i] && !delta.zero?
+          raise Rejected.new('locked', 'col', index: i, locks: [i], delta_mm: delta)
+        end
+        width
+      end
+      # 先拒绝不闭合的输入，禁止让比例分配掩盖误差。
+      Layout.check_edge(SuDoor.total(widths), SuDoor.total(layout['widths']), 'col')
+      candidate = Layout.compute(region, params, layout.merge('widths' => widths))
+      raise Rejected.new('closure', 'col') unless candidate['widths'] == widths
+
+      candidate
+    end
 
     def configured(params, intent)
       config = Params.read_config(intent['config'])

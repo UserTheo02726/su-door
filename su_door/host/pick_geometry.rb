@@ -147,7 +147,7 @@ module SuDoor
 
     def region(space, reference_ids: [])
       {
-        'mode' => space.fetch(:mode).to_s, 'flipped' => false,
+        'mode' => space.fetch(:mode).to_s,
         'origin_mm' => space.fetch(:origin).to_a.map { |v| SuDoor.inch_to_mm(v) },
         'u' => space.fetch(:u).to_a.map(&:to_f), 'v' => space.fetch(:v).to_a.map(&:to_f),
         'n' => space.fetch(:n).to_a.map(&:to_f), 'width_mm' => space.fetch(:width_mm),

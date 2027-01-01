@@ -3,6 +3,7 @@
 require 'json'
 require_relative 'test_helper'
 require_relative '../su_door/main'
+require_relative 'host_bridge_test'
 
 T.test('命名约定：对外标识统一使用 su-door') do
   T.assert_equal('su-door 柜门生成', SuDoor::EXTENSION_NAME)
@@ -37,72 +38,6 @@ T.test('拾取中按 Tab 清空未完成的点，依次循环三种方式') do
   model.select_tool(nil)
 end
 
-def panel_request(panel, seq, revision, type, **args)
-  intent = args.transform_keys(&:to_s).merge('type' => type)
-  panel.request('seq' => seq, 'revision' => revision, 'intent' => intent)
-end
-
-T.test('预览、翻转、显式保存与取消均不写模型，新命令不继承上次参数') do
-  model = Sketchup.active_model
-  before = [model.entities.size, model.materials.size, model.layers.size]
-  store = SuDoorMemoryStore.new
-  store.write('su-door', 'last_params', '{"cols":9,"door_thickness":88}')
-  panel = SuDoor::DialogController::Panel.new(T.region, store: store)
-  begin
-    initial = panel_request(panel, 1, 0, 'set', field: 'offset', value: 2)
-    T.assert_equal(2, initial['state']['layout']['count'])
-    T.assert_equal(18.0, initial['state']['params']['door_thickness'])
-    T.assert_equal(initial, JSON.parse(JSON.generate(initial)))
-    panel_request(panel, 2, 1, 'flip')
-    panel_request(panel, 3, 2, 'save_config', name: '测试')
-    saved = SuDoor::ConfigStore.load_config('测试', store: store)
-    T.assert_equal(2.0, saved['offset'])
-    T.assert_equal(SuDoor::Params::CONFIG_KEYS.sort, saved.keys.sort)
-    panel_request(panel, 4, 2, 'set', field: 'offset', value: 7)
-    T.assert_equal(2.0, SuDoor::ConfigStore.load_config('测试', store: store)['offset'])
-  ensure
-    panel.close
-  end
-  T.assert_equal(nil, panel_request(panel, 5, 3, 'generate', count: 2))
-  T.assert_equal(before, [model.entities.size, model.materials.size, model.layers.size])
-  T.assert_equal('{"cols":9,"door_thickness":88}', store.read('su-door', 'last_params', nil))
-end
-
-T.test('拒绝重复、旧版本请求和未纠正的错误输入，保留有效布局') do
-  panel = SuDoor::DialogController::Panel.new(T.region, store: SuDoorMemoryStore.new)
-  begin
-    result = panel_request(panel, 1, 0, 'set', field: 'cols', value: 3)
-    T.assert_equal(1, result['state']['revision'])
-    T.assert_equal(nil, panel_request(panel, 1, 1, 'flip'))
-    stale = panel_request(panel, 2, 0, 'generate', count: 3)
-    T.assert_equal('stale', stale['error']['code'])
-    bad = panel_request(panel, 3, 1, 'set', field: 'door_thickness', value: 0)
-    T.assert_equal('positive', bad['error']['code'])
-    T.assert_equal(result['state'], bad['state'])
-    T.assert_equal('invalid', panel_request(panel, 4, 1, 'generate', count: 3)['error']['code'])
-    panel_request(panel, 5, 1, 'discard', key: 'door_thickness')
-    T.assert_equal('count', panel_request(panel, 6, 1, 'generate', count: 2)['error']['code'])
-  ensure
-    panel.close
-  end
-end
-
-T.test('应用配置的基准确认无法绕过，可取消后重试') do
-  store = SuDoorMemoryStore.new
-  SuDoor::ConfigStore.save_config('旧配置', { 'mount' => 'inset' }, store: store)
-  panel = SuDoor::DialogController::Panel.new(T.region, store: store)
-  begin
-    result = panel_request(panel, 1, 0, 'load_config', name: '旧配置', confirmed: true)
-    T.assert_equal('confirm_basis', result['error']['code'])
-    T.assert_equal('pending', panel_request(panel, 2, 0, 'generate', count: 2)['error']['code'])
-    T.assert_equal('outer', panel_request(panel, 3, 0, 'dismiss')['state']['params']['basis'])
-    panel_request(panel, 4, 0, 'load_config', name: '旧配置')
-    T.assert_equal('inset', panel_request(panel, 5, 0, 'accept')['state']['params']['mount'])
-  ensure
-    panel.close
-  end
-end
-
 T.test('生成只接受当前快照，成功后重复点击不再创建实体') do
   model = Sketchup.active_model
   before = model.entities.size
@@ -115,23 +50,6 @@ T.test('生成只接受当前快照，成功后重复点击不再创建实体') 
   ensure
     panel.close
     Sketchup.undo if model.entities.size > before
-  end
-end
-
-T.test('重新拾取取消后面板仍可编辑，失败不切换原始取区') do
-  panel = SuDoor::DialogController::Panel.new(T.region, store: SuDoorMemoryStore.new)
-  begin
-    panel_request(panel, 1, 0, 'opening', id: '1-1', opening: 'down')
-    T.assert_equal(nil, panel_request(panel, 2, 1, 'repick'))
-    panel.send(:cancel_pick)
-    result = panel_request(panel, 3, 1, 'select', ids: ['1-1'])
-    T.assert_equal('down', result['state']['layout']['doors'].first['opening'])
-    T.assert(!panel.send(:replace_region, T.region(4.0, 600.0), nil)['ok'])
-    T.assert_equal(T.region, panel.send(:snapshot, 3)['state']['region'])
-    T.assert(panel.send(:replace_region, T.region(1200.0, 720.0), nil)['ok'])
-    T.assert_equal(1200.0, panel.send(:snapshot, 3)['state']['region']['width_mm'])
-  ensure
-    panel.close
   end
 end
 
@@ -150,35 +68,48 @@ T.test('预选一个矩形面直接取区，保留选择，正面朝观察者') 
   end
 end
 
-T.test('四种内置配置仅显式应用，自定义配置不得覆盖内置名称') do
-  store = SuDoorMemoryStore.new
-  panel = SuDoor::DialogController::Panel.new(T.region, store: store)
-  begin
-    T.assert_equal(%w[外框生成 内空全盖 内空半盖 内嵌门板], panel.send(:snapshot, 0)['presets'])
-    pending = panel_request(panel, 1, 0, 'load_config', name: '内空半盖', preset: true)
-    T.assert_equal('confirm_basis', pending['error']['code'])
-    accepted = panel_request(panel, 2, 0, 'accept')
-    T.assert_equal(7.0, accepted['state']['layout']['bounds']['cover']['left'])
-    T.assert(panel_request(panel, 3, 1, 'save_config', name: '内空全盖')['error'])
-    T.assert(panel_request(panel, 4, 1, 'delete_config', name: '内空半盖', preset: true)['error'])
-    T.assert_equal([], SuDoor::ConfigStore.config_names(store: store))
-  ensure
-    panel.close
+T.test('参考面被删除后生成暂停，保留草稿并提示重新拾取') do
+  T.with_temp_model do |model|
+    face = model.entities.add_face(T.rect_points(0, 0, 900, 720))
+    region = T.region.merge('mode' => 'face', 'reference_ids' => [[face.persistent_id]])
+    panel = SuDoor::DialogController::Panel.new(region, store: SuDoorMemoryStore.new)
+    begin
+      edited = panel_request(panel, 1, 0, 'set', field: 'offset', value: -18)
+      face.erase!
+      result = panel_request(panel, 2, 1, 'generate', count: 2)
+      T.assert_equal('reference', result['error']['code'])
+      T.assert(result['reference_error']['message'].include?('重新拾取'))
+      T.assert_equal(edited['state'], result['state'])
+    ensure
+      panel.close
+    end
   end
 end
 
-T.test('共用门间缝的两种确认路径都能执行或取消') do
-  panel = SuDoor::DialogController::Panel.new(T.region, store: SuDoorMemoryStore.new)
+T.test('视口轮廓和开向线随进退量更新，关闭后清空且不写实体') do
+  model = Sketchup.active_model
+  before = [model.entities.size, model.layers.size, model.materials.size]
+  preview = SuDoor::PreviewTool.new(model) { preview.close }
+  session = SuDoor::Session.new(T.region)
   begin
-    panel_request(panel, 1, 0, 'set', field: 'gap_split', value: true)
-    panel_request(panel, 2, 1, 'set', field: 'vertical_gap', value: 4.25)
-    request = panel_request(panel, 3, 2, 'set', field: 'gap_split', value: false)
-    T.assert_equal('confirm_join', request['error']['code'])
-    T.assert_equal(true, panel_request(panel, 4, 2, 'dismiss')['state']['params']['gap_split'])
-    panel_request(panel, 5, 2, 'set', field: 'gap_split', value: false)
-    accepted = panel_request(panel, 6, 2, 'accept', keep: 'vertical_gap')
-    T.assert_equal([false, 4.25, 4.25], accepted['state']['params'].values_at('gap_split', 'horizontal_gap', 'vertical_gap'))
+    preview.update(session)
+    T.assert_in_delta(-18, SuDoor.inch_to_mm(preview.getExtents.min.y))
+    T.set(session, 'offset', -18)
+    preview.update(session)
+    T.assert_in_delta(0, SuDoor.inch_to_mm(preview.getExtents.min.y))
+    T.assert_in_delta(18, SuDoor.inch_to_mm(preview.getExtents.max.y))
+    lines = []
+    view = Struct.new(:line_width, :drawing_color, :line_stipple).new
+    view.define_singleton_method(:draw) { |_mode, points| lines << [line_stipple, points.size] }
+    preview.draw(view)
+    T.assert_equal([['', 48], ['-', 8]], lines)
+    preview.onCancel(0, model.active_view)
+    T.assert(!model.tools.active_tool.equal?(preview))
+    T.assert(preview.getExtents.empty?)
+    preview.draw(view)
+    T.assert_equal(2, lines.size)
+    T.assert_equal(before, [model.entities.size, model.layers.size, model.materials.size])
   ensure
-    panel.close
+    preview.close
   end
 end

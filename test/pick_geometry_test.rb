@@ -323,22 +323,15 @@ T.test('C 三点：底边在斜面上时 u 沿底边、v 为面内垂线，宽�
   T.assert_in_delta(0.0, res[:n].dot(res[:v]), 1e-9)
 end
 
-# ---------------- 翻转朝向 ----------------
-
-T.test('翻转朝向：区域位置与四角不变，法线取反、u 反向，右手系保持') do
+T.test('序列化取区保留相机定向、正交轴与世界四角') do
   res = SuDoor::PickGeometry.two_points(T.mm_point(0, 0, 0), T.mm_point(800, 600, 1400), view_direction: T.vec(0, 1, 0))
   T.assert(res[:ok], res[:reason].to_s)
-  session = SuDoor::Session.new(SuDoor::PickGeometry.region(res))
-  session.apply('type' => 'flip')
-  flipped = session.state['region']
-  T.assert(T.v_close?(Geom::Vector3d.new(flipped['n']), res[:n].reverse))
-  T.assert(T.v_close?(Geom::Vector3d.new(flipped['u']), res[:u].reverse))
-  T.assert(T.v_close?(Geom::Vector3d.new(flipped['v']), res[:v]))
-  tf = SuDoor::Builder.world_transformation(flipped)
-  corners = T.rect_points(0, 0, flipped['width_mm'], flipped['height_mm']).map { |pt| pt.transform(tf) }
+  region = SuDoor::PickGeometry.region(res)
+  T.assert(!region.key?('flipped'))
+  T.assert(T.v_close?(Geom::Vector3d.new(region['n']), res[:n]))
+  tf = SuDoor::Builder.world_transformation(region)
+  corners = T.rect_points(0, 0, region['width_mm'], region['height_mm']).map { |pt| pt.transform(tf) }
   T.assert(T.same_point_set?(SuDoor::PickGeometry.corners_of(res), corners))
-  session.apply('type' => 'flip')
-  T.assert_equal(SuDoor::PickGeometry.region(res), session.state['region'])
 end
 
 T.test('局部坐标到世界坐标：与 corners_of 一致') do

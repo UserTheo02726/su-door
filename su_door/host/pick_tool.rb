@@ -29,6 +29,7 @@ module SuDoor
     # ---------------- SketchUp::Tool 回调 ----------------
 
     def activate
+      @model = Sketchup.active_model
       reset_state
       update_prompt
       Sketchup.active_model.active_view.invalidate
@@ -290,7 +291,7 @@ module SuDoor
     def cancel_tool
       @finished = true
       clear_hover
-      Sketchup.active_model.select_tool(nil)
+      @model.select_tool(nil) if @model.valid? && @model.tools.active_tool.equal?(self)
       Sketchup.set_status_text('su-door：已取消拾取')
       @on_cancel&.call
     rescue StandardError => e

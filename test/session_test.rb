@@ -6,7 +6,7 @@ require_relative '../su_door/core/session'
 
 T.test('JSON 往返不损失小数，新会话使用干净默认值') do
   session = SuDoor::Session.new(T.region(710.85, 275.87))
-  T.set(session, 'basis', 'opening')
+  T.set(session, 'extension.left', 18)
   T.set(session, 'cols', 4)
   T.set(session, 'door_thickness', '18.1234')
   snapshot = JSON.parse(JSON.generate(session.state))
@@ -16,38 +16,32 @@ T.test('JSON 往返不损失小数，新会话使用干净默认值') do
   T.assert_equal(SuDoor::Params.defaults, SuDoor::Session.new(T.region).state['params'])
 end
 
-T.test('配置白名单只包含安装与缝，应用保留格数、留空、开向及翻转') do
+T.test('配置白名单只包含安装与缝，应用保留格数、留空、开向及取区') do
   session = SuDoor::Session.new(T.region)
   T.set(session, 'rows', 2)
   T.set(session, 'blank_top', 100)
   session.apply('type' => 'opening', 'id' => '1-1', 'opening' => 'up')
-  session.apply('type' => 'flip')
   saved = SuDoor::Params.config(session.state['params'])
-  T.assert_equal(%w[basis mount door_thickness offset extension gap vertical_gap horizontal_gap
-                   extension_linked gap_linked gap_split], saved.keys)
+  T.assert_equal(SuDoor::Params::CONFIG_KEYS, saved.keys)
   saved['gap']['top'] = 7.25
   T.assert_equal(2.0, session.state['params']['gap']['top'])
   T.assert(session.apply('type' => 'apply_config', 'config' => saved)['ok'])
   T.assert_equal([2, 100.0], session.state['params'].values_at('rows', 'blank_top'))
   T.assert_equal('up', session.state['layout']['doors'].first['opening'])
-  T.assert(session.state['region']['flipped'])
+  T.assert_equal(T.region, session.state['region'])
   T.set(session, 'gap.top', 4)
   T.assert_equal(7.25, saved['gap']['top'])
 end
 
-T.test('旧内嵌配置显式核对基准，迁移门面位置和内部缝，忽略旧板件参数') do
+T.test('旧内嵌配置迁移门背位置和内部缝，忽略旧板件参数') do
   old = { 'mount' => 'inset', 'inset_depth' => 21.0, 'door_thickness' => 18.0,
           'cols' => 7, 'blank_top' => 200, 'divider_depth' => 700, 'edge_band_door' => {},
           'gap' => { 'left' => 1.0, 'right' => 4.0, 'top' => 4.0, 'bottom' => 3.0 } }
   session = SuDoor::Session.new(T.region)
-  before = session.state
-  intent = { 'type' => 'apply_config', 'config' => old }
-  T.assert_equal('confirm_basis', session.apply(intent)['error']['code'])
-  T.assert(before.equal?(session.state))
-  T.assert(session.apply(intent.merge('confirmed' => true))['ok'])
+  T.assert(session.apply('type' => 'apply_config', 'config' => old)['ok'])
   params = session.state['params']
-  T.assert_equal(['opening', -3.0, 2.5, 3.5, 2, 0.0],
-                 params.values_at('basis', 'offset', 'vertical_gap', 'horizontal_gap', 'cols', 'blank_top'))
+  T.assert_equal([-21.0, 2.5, 3.5, 2, 0.0],
+                 params.values_at('offset', 'vertical_gap', 'horizontal_gap', 'cols', 'blank_top'))
   T.assert_equal(SuDoor::Params.defaults.keys.sort, params.keys.sort)
   T.assert_equal(7, old['cols'])
 end
@@ -65,10 +59,10 @@ T.test('行列重排保护人工结果，确认后才能生效') do
   session = SuDoor::Session.new(T.region)
   session.apply('type' => 'opening', 'id' => '1-2', 'opening' => 'down')
   before = session.state
-  T.assert_equal('confirm_grid', T.set(session, 'cols', 4)['error']['code'])
+  T.assert_equal('confirm_grid', T.set(session, 'cols', 1)['error']['code'])
   T.assert(before.equal?(session.state))
-  session.apply('type' => 'set', 'field' => 'cols', 'value' => 4, 'confirmed' => true)
-  T.assert_equal(4, session.state['layout']['count'])
+  session.apply('type' => 'set', 'field' => 'cols', 'value' => 1, 'confirmed' => true)
+  T.assert_equal(1, session.state['layout']['count'])
 end
 
 T.test('生成复核拒绝数量变化、门缝重叠或开向损坏') do
@@ -107,19 +101,18 @@ T.test('联动跨轴冲突整体回退，保留原始读数') do
   T.assert(before.equal?(session.state))
 end
 
-T.test('基准切回恢复延伸和联动状态，内嵌仅暂时禁用') do
+T.test('负偏移和延伸独立编辑，撤销和重做一次只改变一步') do
   session = SuDoor::Session.new(T.region)
-  T.set(session, 'extension_linked', false)
+  T.assert_equal([false, false], session.state.values_at('can_undo', 'can_redo'))
   T.set(session, 'extension.top', 3)
-  T.set(session, 'basis', 'opening')
-  T.assert(session.state['params']['extension_linked'])
-  T.assert_equal(SuDoor::Params.sides(16.0), session.state['layout']['bounds']['cover'])
-  T.set(session, 'mount', 'inset')
-  T.assert_equal(SuDoor::Params.sides(-2.0), session.state['layout']['bounds']['cover'])
-  T.set(session, 'mount', 'overlay')
-  T.set(session, 'basis', 'outer')
-  T.assert(!session.state['params']['extension_linked'])
-  T.assert_equal(3.0, session.state['params']['extension']['top'])
+  T.set(session, 'offset', -18)
+  after = session.output
+  session.apply('type' => 'undo')
+  T.assert_equal([3, 0], [session.output['ext_mm']['t'], session.output['offset_mm']])
+  T.assert_equal([true, true, 3], session.state.values_at('can_undo', 'can_redo', 'revision'))
+  session.apply('type' => 'redo')
+  T.assert_equal(after, session.output)
+  T.assert_equal([true, false, 4], session.state.values_at('can_undo', 'can_redo', 'revision'))
 end
 
 T.test('分设继承共用值，恢复共用时必须明确选一轴，仅扣一次') do
@@ -143,7 +136,9 @@ T.test('旧配置按原边差和门缝还原独立状态，保存后再次载入
   config['gap']['left'] = 1
   config['vertical_gap'] = 5.5
   loaded = SuDoor::Params.read_config(config)
-  T.assert_equal([false, true, true], loaded.values_at('gap_linked', 'extension_linked', 'gap_split'))
+  session = SuDoor::Session.new(T.region)
+  T.assert(session.apply('type' => 'apply_config', 'config' => loaded)['ok'])
+  T.assert_equal([false, true, true], session.state['params'].values_at('gap_linked', 'extension_linked', 'gap_split'))
   T.assert_equal(loaded, SuDoor::Params.read_config(loaded))
 end
 
@@ -208,4 +203,57 @@ T.test('重取区保留定尺比例和开向，同尺寸只改位置，失败保
   T.assert(session.apply('type' => 'repick', 'region' => T.region(1794.0, 720.0))['ok'])
   T.assert_equal([600.0, 1188.0], session.state['layout']['widths'])
   T.assert_equal('down', session.state['layout']['doors'].first['opening'])
+end
+
+T.test('优化门宽整组一步，保留开向和锁，撤销后失败、空改与选择均不截断重做') do
+  session = SuDoor::Session.new(T.region(900.5))
+  original = session.output
+  T.assert(T.set(session, 'widths', [447, 447.5])['ok'])
+  T.assert_equal([false, false], session.state['layout']['locks']['col'])
+  optimized = session.output
+  T.assert_equal([447, 447.5], optimized['doors'].map { |door| door['w_mm'] })
+  T.assert_equal(451, session.state['layout']['doors'].last['x'])
+  session.apply('type' => 'undo')
+  T.assert_equal(original, session.output)
+  session.apply('type' => 'undo')
+  session.apply('type' => 'select', 'ids' => ['1-1'])
+  T.set(session, 'offset', 0)
+  T.assert(!T.set(session, 'widths', [447, 447])['ok'])
+  T.assert_equal([false, true, 2], session.state.values_at('can_undo', 'can_redo', 'revision'))
+  session.apply('type' => 'redo')
+  T.assert_equal(optimized, session.output)
+  session.apply('type' => 'undo')
+  session.apply('type' => 'opening', 'id' => '1-1', 'opening' => 'up')
+  T.assert(!session.state['can_redo'])
+  T.assert(session.apply('type' => 'set', 'widths' => [447.5, 447])['ok'])
+  T.assert_equal('up', session.output['doors'].first['swing'])
+end
+
+T.test('优化拒绝错误数量、非正数、非有限值、改锁与不闭合，整次失败不记历史') do
+  session = SuDoor::Session.new(T.region(908))
+  T.set(session, 'cols', 3)
+  session.apply('type' => 'lock', 'axis' => 'col', 'index' => 0)
+  before = session.state
+  [nil, [300], [300, 0, 600], [300, Float::INFINITY, 300], [301, 299, 300], [300, 300, 301]].each do |values|
+    T.assert(!T.set(session, 'widths', values)['ok'])
+    T.assert(before.equal?(session.state))
+  end
+  T.assert(T.set(session, 'widths', [300, 299.5, 300.5])['ok'])
+  T.assert_equal([true, false, false], session.state['layout']['locks']['col'])
+  session.apply('type' => 'undo')
+  T.assert_equal(before['layout'], session.state['layout'])
+end
+
+T.test('列数与优化宽度同时提交时，按新网格整体校验并一步回退') do
+  session = SuDoor::Session.new(T.region(908.5))
+  before = session.state
+  intent = { 'type' => 'set', 'field' => 'cols', 'value' => 3, 'widths' => [300, 300, 300] }
+  T.assert_equal(0.5, session.apply(intent)['error']['delta_mm'])
+  T.assert(before.equal?(session.state))
+  widths = [300, 300.5, 300]
+  T.assert(session.apply(intent.merge('widths' => widths))['ok'])
+  T.assert_equal(widths, session.state['layout']['widths'])
+  session.apply('type' => 'undo')
+  T.assert_equal(before['layout'], session.state['layout'])
+  T.assert_equal(before['params'], session.state['params'])
 end

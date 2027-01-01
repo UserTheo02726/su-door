@@ -5,7 +5,7 @@ require 'sketchup.rb'
 require_relative '../core/session'
 require_relative 'reference'
 require_relative 'config_store'
-require_relative 'builder'
+require_relative 'preview_tool'
 require_relative 'pick_tool'
 
 module SuDoor
@@ -33,11 +33,15 @@ module SuDoor
 
     # 只负责宿主生命周期、请求顺序与副作用。布局编辑由纯会话执行。
     class Panel
+      PICK_METHODS = { 'face' => :face, 'diag' => :two_points, '3pt' => :three_points }.freeze
+
       def initialize(region, store: ConfigStore.default_store)
         @session = Session.new(region)
         @store = store
         @model = Sketchup.active_model
-        @reference = Reference.new(@model, region)
+        # 取区可随面板历史恢复，保留拾取当时的几何快照，不能在撤销时重新采样。
+        @references = {}.compare_by_identity
+        @references[region] = Reference.new(@model, region)
         @last_seq = 0
         @closed = false
         @generating = false
@@ -59,6 +63,8 @@ module SuDoor
         @dialog.set_on_closed { close(window_closed: true) }
         @dialog.show
         @dialog.center
+        @preview = PreviewTool.new(@model) { close unless @generating }
+        @preview.update(@session)
         self
       end
 
@@ -72,7 +78,9 @@ module SuDoor
 
         @closed = true
         cancel_pick
-        @reference.close
+        @preview&.close
+        @references.each_value(&:close)
+        @references.clear
         DialogController.session_closed(self)
         @dialog&.close unless window_closed
       end
@@ -95,10 +103,6 @@ module SuDoor
           when 'accept'
             intent = @pending.merge('confirmed' => true, 'keep' => intent['keep'])
             @pending = nil
-          when 'repick'
-            raise Rejected.new('pending', 'grid') unless @pending['type'] == 'load_config'
-
-            return start_repick(seq, @pending)
           else
             raise Rejected.new('pending', 'grid')
           end
@@ -106,11 +110,13 @@ module SuDoor
           intent = intent.except('confirmed')
         end
 
-        return start_repick(seq) if intent['type'] == 'repick'
+        return start_repick(seq, intent) if intent['type'] == 'repick'
 
+        revision = @session.state['revision']
         result = execute(intent)
         return if @closed
 
+        @preview&.update(@session) if revision != @session.state['revision']
         error = result['error']
         @pending = intent if error && error['code'].start_with?('confirm_')
         snapshot(seq).merge(result)
@@ -122,6 +128,10 @@ module SuDoor
       end
 
       private
+
+      def reference
+        @references.fetch(@session.state['region'])
+      end
 
       def execute(intent)
         type = intent.fetch('type')
@@ -137,14 +147,19 @@ module SuDoor
         when 'discard'
           @invalid.delete(intent['key'])
           {}
-        when 'set', 'resize', 'opening', 'flip', 'select', 'batch_opening', 'pair'
-          if type == 'set' && %w[rows cols basis mount gap_split].include?(intent['field']) &&
-             (@invalid.keys - [intent['field']]).any?
+        when 'undo', 'redo'
+          raise Rejected.new('invalid', 'grid') unless @invalid.empty?
+
+          @session.apply(intent)
+        when 'set', 'resize', 'opening', 'lock', 'equalize', 'select', 'batch_opening', 'pair'
+          field = intent['field']
+          if type == 'set' && (%w[rows cols gap_split widths].include?(field) || intent.key?('widths')) &&
+             (@invalid.keys - [field]).any?
             raise Rejected.new('invalid', 'grid')
           end
           result = @session.apply(intent)
-          if %w[set resize].include?(type) && !%w[mount basis gap_split gap_linked extension_linked].include?(intent['field'])
-            key = type == 'set' ? intent['field'] : "#{intent['axis']}.#{intent['index']}"
+          if type == 'resize' || (type == 'set' && field && field != 'widths' && !Params::LINKS.include?(field))
+            key = type == 'set' ? field : "#{intent['axis']}.#{intent['index']}"
             if result['ok']
               @invalid.delete(key)
             elsif !result['error']['code'].start_with?('confirm_')
@@ -195,16 +210,18 @@ module SuDoor
       end
 
       # 保持同一个面板及草稿，取区结束时才响应原请求，防止迟到的输入越过重取。
-      def start_repick(seq, config = nil)
+      def start_repick(seq, intent)
         raise Rejected.new('invalid', 'grid') unless @invalid.empty?
-        raise Rejected.new('context', 'region') unless Sketchup.active_model == @model
-        raise Rejected.new('shared', 'region') if Reference.shared?(@model)
+        raise Rejected.new('context', 'region') unless @model.valid? && Sketchup.active_model == @model
+        if Reference.shared?(@model)
+          raise Rejected.new('shared', 'region', message: '请退出共享组件编辑层后再拾取')
+        end
 
-        @pending = nil
+        mode = PICK_METHODS.fetch(intent['method']) { raise Rejected.new('choice', 'method') }
         @picker = PickTool.new(
-          @session.state['region']['mode'],
-          on_complete: proc { |region| finish_repick(seq, region, config) },
-          on_cancel: proc { finish_repick(seq, nil, nil) }
+          mode,
+          on_complete: proc { |region| finish_repick(seq, region) },
+          on_cancel: proc { finish_repick(seq, nil) }
         )
         if @dialog
           @window_size = @dialog.get_size
@@ -213,21 +230,33 @@ module SuDoor
         end
         @model.select_tool(@picker)
         nil
+      rescue StandardError
+        @picker = nil
+        restore_window
+        raise
+      end
+
+      def restore_window
+        return unless @window_size
+
+        @dialog.set_size(*@window_size)
+        @window_size = nil
+        @dialog.execute_script('window.SuDoor.picking(false)')
       end
 
       def cancel_pick
         @picker&.onCancel(1, @model.active_view) if @picker && @model.valid?
       end
 
-      def finish_repick(seq, region, config)
+      def finish_repick(seq, region)
         return unless @picker && seq == @last_seq
 
         @picker = nil
         return if @closed
 
-        @dialog&.set_size(*@window_size) if @window_size
-        @dialog&.execute_script('window.SuDoor.picking(false)')
-        result = region ? replace_region(region, config) : { 'notice' => '已取消重新拾取' }
+        restore_window
+        result = region ? replace_region(region) : { 'notice' => '已取消重新拾取' }
+        @preview&.update(@session)
         send_state(snapshot(seq).merge(result))
         focus
       rescue StandardError => e
@@ -235,31 +264,28 @@ module SuDoor
         send_state(snapshot(seq).merge('error' => { 'code' => 'host', 'message' => e.message }))
       end
 
-      def replace_region(region, config)
-        raise Rejected.new('context', 'region') unless Sketchup.active_model == @model
+      def replace_region(region)
+        raise Rejected.new('context', 'region') unless @model.valid? && Sketchup.active_model == @model
 
         fresh = Reference.new(@model, region)
         fresh.check!
-        intent = { 'type' => 'repick', 'region' => region, 'confirmed' => true }
-        intent['config'] = config_values(config) if config
-        result = @session.apply(intent)
+        result = @session.apply('type' => 'repick', 'region' => region)
         return result unless result['ok']
 
-        @reference.close
-        @reference = fresh
-        result.merge!('selected' => config['name'], 'preset' => config['preset']) if config
+        key = @session.state['region']
+        @references[key]&.close
+        @references[key] = fresh
         result
       rescue Rejected => e
         { 'error' => e.details }
       ensure
-        fresh&.close unless @reference.equal?(fresh)
+        fresh&.close unless @references.value?(fresh)
       end
 
       def generate(count)
         @session.check_generation!(count)
-        @reference.check!
         @generating = true
-        result = Builder.build(@session.state)
+        result = Builder.build(@session, reference)
         close
         Sketchup.set_status_text("su-door：已生成 #{result['count']} 扇门，Ctrl+Z 可撤销整批")
       ensure
@@ -275,7 +301,7 @@ module SuDoor
       end
 
       def reference_error
-        @reference.check!
+        reference.check!
         nil
       rescue Rejected => e
         e.details

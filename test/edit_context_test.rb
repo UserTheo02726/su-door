@@ -29,7 +29,7 @@ T.test('独立组内生成，退出编辑层后世界坐标仍正确') do
   begin
     model.active_path = [outer]
     T.assert(!SuDoor::Reference.shared?(model))
-    SuDoor::Builder.build(SuDoor::Session.new(T.region).state)
+    T.build(SuDoor::Session.new(T.region))
     doors = outer.entities.grep(Sketchup::Group)
     T.assert_equal(2, doors.size)
     first = doors.find { |group| group.name == '门板 1-1 左开' }
@@ -46,7 +46,7 @@ T.test('组内单步撤销只移除本批门扇') do
   outer, = edit_context_outer(model)
   begin
     model.active_path = [outer]
-    SuDoor::Builder.build(SuDoor::Session.new(T.region).state)
+    T.build(SuDoor::Session.new(T.region))
     doors = outer.entities.grep(Sketchup::Group)
     T.assert_equal(2, doors.size)
     Sketchup.undo
@@ -72,6 +72,8 @@ T.test('共享组件定义内部禁止写入，外部可读其参考面') do
     ref = SuDoor::Reference.new(model, T.region)
     error = T.assert_raises(SuDoor::Rejected) { ref.check! }
     T.assert_equal('shared', error.details['code'])
+    T.assert(error.details['message'].include?('退出共享组件'))
+    T.assert_raises(SuDoor::Rejected) { T.build(SuDoor::Session.new(T.region)) }
     T.assert_equal(0, definition.entities.grep(Sketchup::Group).size)
   ensure
     ref&.close
