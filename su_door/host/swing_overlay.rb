@@ -54,6 +54,147 @@ module SuDoor
         []
       end
     end
+
+    def world_points(model)
+      return [] unless model
+
+      active_path = model.respond_to?(:active_path) ? Array(model.active_path) : []
+      active_leaf = active_path.last
+      edit_transform = model.respond_to?(:edit_transform) ? model.edit_transform : nil
+      points = []
+      collect_visible(model.entities, nil, points, active_path, active_leaf, edit_transform)
+      points
+    rescue StandardError
+      []
+    end
+
+    def collect_visible(entities, parent_transform, points, active_path, active_leaf, edit_transform)
+      return unless entities && entities.respond_to?(:each)
+
+      entities.each do |entity|
+        next unless entity && (group_entity?(entity) || component_entity?(entity))
+        next unless visible_entity?(entity)
+
+        if group_entity?(entity) && active_leaf && entity.equal?(active_leaf)
+          swing = swing_for(entity)
+          if SWINGS.include?(swing)
+            append_active_door(entity, swing, points, edit_transform)
+            next
+          end
+          collect_visible(entity.entities, parent_transform, points, active_path, active_leaf, edit_transform)
+          next
+        end
+
+        if active_path.any? { |node| node.equal?(entity) }
+          child_entities = group_entity?(entity) ? entity.entities : entity.definition.entities
+          collect_visible(child_entities, parent_transform, points, active_path, active_leaf, edit_transform)
+          next
+        end
+
+        transform = combine_transform(parent_transform, entity.transformation)
+        if group_entity?(entity)
+          definition = entity.definition
+          next unless valid_definition?(definition)
+
+          swing = swing_for(entity)
+          if SWINGS.include?(swing)
+            points.concat(points_for(swing, definition.bounds, transform))
+          end
+          collect_visible(entity.entities, transform, points, active_path, active_leaf, edit_transform)
+        else
+          definition = entity.definition
+          next unless valid_definition?(definition)
+
+          collect_visible(definition.entities, transform, points, active_path, active_leaf, edit_transform)
+        end
+      end
+    end
+
+    def append_active_door(group, swing, points, edit_transform)
+      bounds = local_bounds_from_edges(group, edit_transform)
+      return unless bounds
+
+      door_points = points_for(swing, bounds, edit_transform)
+      points.concat(door_points)
+    end
+
+    def local_bounds_from_edges(group, edit_transform)
+      bounds = Geom::BoundingBox.new
+      inverse = edit_transform.respond_to?(:inverse) ? edit_transform.inverse : nil
+      entities = group.respond_to?(:entities) ? group.entities : nil
+      return nil unless entities && entities.respond_to?(:each)
+
+      entities.each do |entity|
+        next unless entity && edge_entity?(entity)
+        next if entity.respond_to?(:valid?) && !entity.valid?
+
+        vertices = entity.respond_to?(:vertices) ? entity.vertices : nil
+        next unless vertices && vertices.respond_to?(:each)
+
+        vertices.each do |vertex|
+          next unless vertex
+          next if vertex.respond_to?(:valid?) && !vertex.valid?
+
+          point = vertex.respond_to?(:position) ? vertex.position : nil
+          next unless point && point.respond_to?(:x) && point.respond_to?(:y) && point.respond_to?(:z)
+
+          point = point.transform(inverse) if inverse
+          bounds.add(point)
+        end
+      end
+      return nil if bounds.respond_to?(:empty?) && bounds.empty?
+
+      bounds
+    rescue StandardError
+      nil
+    end
+
+    def combine_transform(parent_transform, entity_transform)
+      return entity_transform if parent_transform.nil?
+      return parent_transform if entity_transform.nil?
+
+      parent_transform * entity_transform
+    end
+
+    def group_entity?(entity)
+      return true if defined?(Sketchup::Group) && entity.is_a?(Sketchup::Group)
+      return false if defined?(Sketchup::ComponentInstance) && entity.is_a?(Sketchup::ComponentInstance)
+
+      entity.respond_to?(:entities) && entity.respond_to?(:definition) && entity.respond_to?(:get_attribute)
+    end
+
+    def component_entity?(entity)
+      return true if defined?(Sketchup::ComponentInstance) && entity.is_a?(Sketchup::ComponentInstance)
+
+      !entity.respond_to?(:entities) && entity.respond_to?(:definition) &&
+        entity.respond_to?(:transformation) && entity.respond_to?(:get_attribute)
+    end
+
+    def edge_entity?(entity)
+      return true if defined?(Sketchup::Edge) && entity.is_a?(Sketchup::Edge)
+
+      entity.respond_to?(:vertices) && entity.respond_to?(:valid?)
+    end
+
+    def valid_definition?(definition)
+      definition && (!definition.respond_to?(:valid?) || definition.valid?)
+    end
+
+    def swing_for(group)
+      return nil unless group.respond_to?(:get_attribute)
+
+      group.get_attribute(DICT, SWING_ATTRIBUTE)
+    end
+
+    def visible_entity?(entity)
+      return false unless entity.respond_to?(:valid?) && entity.valid?
+      return false if entity.respond_to?(:hidden?) && entity.hidden?
+
+      layer = entity.respond_to?(:layer) ? entity.layer : nil
+      return false if layer&.respond_to?(:visible?) && !layer.visible?
+
+      true
+    end
   end
 
   if defined?(Sketchup::Overlay)
@@ -68,6 +209,10 @@ module SuDoor
         SwingOverlayGeometry.points_for(swing, bounds, transformation)
       end
 
+      def self.world_points(model)
+        SwingOverlayGeometry.world_points(model)
+      end
+
       def initialize
         super(OVERLAY_ID, '门板开向', description: '实时显示 su-door 平板门开向虚线')
       end
@@ -79,8 +224,7 @@ module SuDoor
           model = view.model
           return unless model && (!model.respond_to?(:valid?) || model.valid?)
 
-          points = []
-          each_visible_door(model.entities, Geom::Transformation.new, points)
+          points = SwingOverlayGeometry.world_points(model)
           return unless drawable_points?(points)
 
           view.drawing_color = Sketchup::Color.new(15, 23, 42)
@@ -93,44 +237,6 @@ module SuDoor
       end
 
       private
-
-      def each_visible_door(entities, parent_transform, points)
-        return unless entities && entities.respond_to?(:each)
-
-        entities.each do |entity|
-          next unless entity && (entity.is_a?(Sketchup::Group) || entity.is_a?(Sketchup::ComponentInstance))
-          next unless visible_entity?(entity)
-
-          transform = parent_transform * entity.transformation
-          if entity.is_a?(Sketchup::Group)
-            definition = entity.definition
-            next unless definition && (!definition.respond_to?(:valid?) || definition.valid?)
-
-            swing = entity.get_attribute(SwingOverlayGeometry::DICT,
-                                         SwingOverlayGeometry::SWING_ATTRIBUTE)
-            if SwingOverlayGeometry::SWINGS.include?(swing)
-              door_points = SwingOverlayGeometry.points_for(swing, definition.bounds, transform)
-              points.concat(door_points)
-            end
-            each_visible_door(entity.entities, transform, points)
-          else
-            definition = entity.definition
-            next unless definition && (!definition.respond_to?(:valid?) || definition.valid?)
-
-            each_visible_door(definition.entities, transform, points)
-          end
-        end
-      end
-
-      def visible_entity?(entity)
-        return false unless entity.respond_to?(:valid?) && entity.valid?
-        return false if entity.respond_to?(:hidden?) && entity.hidden?
-
-        layer = entity.respond_to?(:layer) ? entity.layer : nil
-        return false if layer&.respond_to?(:visible?) && !layer.visible?
-
-        true
-      end
 
       def drawable_points?(points)
         return false if points.empty? || points.length.odd?
@@ -151,6 +257,10 @@ module SuDoor
 
       def self.points_for(swing, bounds, transformation = nil)
         SwingOverlayGeometry.points_for(swing, bounds, transformation)
+      end
+
+      def self.world_points(model)
+        SwingOverlayGeometry.world_points(model)
       end
     end
   end

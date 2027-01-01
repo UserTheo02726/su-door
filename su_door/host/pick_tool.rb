@@ -16,11 +16,16 @@ module SuDoor
       yz: { key: :VK_RIGHT, fallback: 39, label: 'YZ 竖直面（红轴 →）' }
     }.freeze
 
-    COLOR_VALID = Sketchup::Color.new(232, 112, 34)
+    COLOR_BLUE = Sketchup::Color.new(2, 132, 199)
+    COLOR_FILL = begin
+      Sketchup::Color.new(14, 165, 233, 34)
+    rescue ArgumentError
+      Sketchup::Color.new(14, 165, 233)
+    end
+    COLOR_ORANGE = Sketchup::Color.new(249, 115, 22)
+    COLOR_GREEN = Sketchup::Color.new(16, 185, 129)
+    COLOR_TEXT = Sketchup::Color.new(15, 23, 42)
     COLOR_INVALID = Sketchup::Color.new(204, 58, 52)
-    COLOR_PREVIEW = Sketchup::Color.new(24, 132, 132)
-    COLOR_BASE = Sketchup::Color.new(232, 112, 34)
-    COLOR_GUIDE = Sketchup::Color.new(90, 90, 90)
 
     def initialize(mode, on_complete: nil, on_cancel: nil, on_mode: nil, on_activate: nil, on_deactivate: nil)
       @mode = mode.to_sym
@@ -107,11 +112,15 @@ module SuDoor
     def draw(view)
       return if @finished
 
-      case @mode
-      when :face
-        draw_face_highlight(view)
-      else
-        draw_point_preview(view)
+      begin
+        case @mode
+        when :face
+          draw_face_highlight(view)
+        else
+          draw_point_preview(view)
+        end
+      rescue StandardError => e
+        warn "[su-door] 拾取预览绘制失败：#{e.class}: #{e.message}"
       end
     end
 
@@ -444,17 +453,23 @@ module SuDoor
       points = @hover_points
       return unless points && points.size >= 3
 
-      color = @hover_valid ? COLOR_VALID : COLOR_INVALID
-      draw_loop(view, points, color, @hover_valid ? 3 : 2)
-      draw_markers(view, points, @hover_valid ? 6 : 5, @hover_valid ? COLOR_VALID : COLOR_INVALID)
+      if @hover_valid
+        draw_fill(view, points)
+        draw_loop(view, points, COLOR_BLUE, 4)
+        draw_markers(view, points, 9, COLOR_GREEN)
+        if @hover_space
+          text = dimension_text(@hover_space[:width_mm], @hover_space[:height_mm])
+          draw_centered_label(view, points, text)
+        end
+      else
+        draw_loop(view, points, COLOR_INVALID, 2)
+        draw_markers(view, points, 5, COLOR_INVALID)
+      end
     end
 
     def draw_point_preview(view)
-      draw_markers(view, @points, 9, COLOR_BASE)
-
-      if @hover_point
-        draw_markers(view, [@hover_point], 7, COLOR_GUIDE)
-      end
+      draw_markers(view, @points, 10, COLOR_ORANGE)
+      draw_markers(view, [@hover_point], 9, COLOR_GREEN) if @hover_point
 
       case @mode
       when :two_points
@@ -465,35 +480,97 @@ module SuDoor
         if preview[:ok]
           draw_region(view, preview)
         else
-          draw_segment(view, @points[0], @hover_point, COLOR_GUIDE, 1)
+          draw_segment(view, @points[0], @hover_point, COLOR_ORANGE, 4)
         end
       when :three_points
         if @points.size == 1 && @hover_point
-          draw_segment(view, @points[0], @hover_point, COLOR_GUIDE, 1)
+          draw_segment(view, @points[0], @hover_point, COLOR_ORANGE, 4)
         elsif @points.size == 2
-          draw_segment(view, @points[0], @points[1], COLOR_BASE, 3)
+          draw_segment(view, @points[0], @points[1], COLOR_ORANGE, 4)
+          draw_base_length_label(view, @points[0], @points[1])
           return unless @hover_point
 
           preview = PickGeometry.three_points(@points[0], @points[1], @hover_point, view_direction: view.camera.direction)
           if preview[:ok]
             draw_region(view, preview)
           else
-            draw_segment(view, @points[0], @hover_point, COLOR_GUIDE, 1)
-            draw_segment(view, @points[1], @hover_point, COLOR_GUIDE, 1)
+            draw_segment(view, @points[0], @hover_point, COLOR_ORANGE, 4)
+            draw_segment(view, @points[1], @hover_point, COLOR_ORANGE, 4)
           end
         end
       end
     end
 
     def draw_region(view, space)
-      draw_loop(view, PickGeometry.corners_of(space), COLOR_PREVIEW, 2) unless @mode == :face
+      corners = PickGeometry.corners_of(space)
+      unless @mode == :face
+        draw_fill(view, corners)
+        draw_loop(view, corners, COLOR_BLUE, 4)
+      end
       width = space[:width_mm]
       height = space[:height_mm]
       center = PickGeometry.local_to_world(space, width / 2, height / 2, 0)
       distance = SuDoor.inch_to_mm(view.pixels_to_model(45, center))
       tip = PickGeometry.local_to_world(space, width / 2, height / 2, distance)
-      draw_segment(view, center, tip, COLOR_PREVIEW, 3)
-      view.draw_text(tip, "外侧  #{SuDoor.format_mm(width)} × #{SuDoor.format_mm(height)} mm")
+      draw_segment(view, center, tip, COLOR_ORANGE, 3)
+      draw_centered_label(view, corners, dimension_text(width, height))
+    end
+
+    def draw_fill(view, points)
+      return unless points && points.size == 4
+
+      view.drawing_color = COLOR_FILL
+      view.line_width = 1
+      view.draw(GL_QUADS, points)
+    end
+
+    def dimension_text(width, height)
+      "外侧  #{SuDoor.format_mm(width)} × #{SuDoor.format_mm(height)} mm"
+    end
+
+    def draw_centered_label(view, corners, text)
+      center_3d = corners_center(corners)
+      return unless center_3d
+
+      draw_screen_text(view, center_3d, text)
+    end
+
+    def draw_base_length_label(view, a, b)
+      midpoint = Geom::Point3d.new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0, (a.z + b.z) / 2.0)
+      dx = b.x - a.x
+      dy = b.y - a.y
+      dz = b.z - a.z
+      length_mm = SuDoor.inch_to_mm(Math.sqrt(dx * dx + dy * dy + dz * dz))
+      draw_screen_text(view, midpoint, "#{SuDoor.format_mm(length_mm)} mm")
+    end
+
+    def draw_screen_text(view, center_3d, text)
+      pt = view.screen_coords(center_3d)
+      return unless finite_screen_point?(pt)
+
+      align = defined?(TextAlignCenter) ? TextAlignCenter : 0
+      view.draw_text(pt, text,
+                     font: 'Microsoft YaHei UI', size: 15, bold: true,
+                     color: COLOR_TEXT, align: align)
+    end
+
+    def corners_center(corners)
+      return nil unless corners && !corners.empty?
+
+      count = corners.size.to_f
+      Geom::Point3d.new(
+        corners.reduce(0.0) { |sum, point| sum + point.x } / count,
+        corners.reduce(0.0) { |sum, point| sum + point.y } / count,
+        corners.reduce(0.0) { |sum, point| sum + point.z } / count
+      )
+    end
+
+    def finite_screen_point?(pt)
+      return false unless pt && pt.respond_to?(:x) && pt.respond_to?(:y)
+
+      [pt.x, pt.y].all? { |value| value.is_a?(Numeric) && value.finite? }
+    rescue StandardError
+      false
     end
 
     def draw_loop(view, points, color, width)
