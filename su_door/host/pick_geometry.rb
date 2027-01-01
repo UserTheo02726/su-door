@@ -78,20 +78,45 @@ module SuDoor
       space
     end
 
-    # B 两点：宽取世界 XY 平面投影距离，高取沿模型蓝轴的距离。
+    # 把点投影到经过 first 的锁定平面：xy=水平 XY，xz=竖直 XZ，yz=竖直 YZ。
+    def project_to_plane(first, point, plane)
+      case normalize_plane(plane)
+      when :xy
+        Geom::Point3d.new(point.x, point.y, first.z)
+      when :xz
+        Geom::Point3d.new(point.x, first.y, point.z)
+      when :yz
+        Geom::Point3d.new(first.x, point.y, point.z)
+      else
+        point
+      end
+    end
+
+    # B 两点：自动识别水平 XY 或竖直矩形；plane 可锁定 XY / XZ / YZ 平面。
     # view_direction 为相机视线方向（Camera#direction），默认让门板正面朝向相机。
-    def two_points(p1, p2, view_direction:)
-      w_in = Math.hypot(p2.x - p1.x, p2.y - p1.y)
-      h_in = (p2.z - p1.z).abs
+    def two_points(p1, p2, view_direction:, plane: nil, lock_plane: nil, axis: nil)
+      plane = lock_plane if plane.nil?
+      plane = axis if plane.nil?
+      second = project_to_plane(p1, p2, plane)
+      plane_name = normalize_plane(plane)
+      dx = second.x - p1.x
+      dy = second.y - p1.y
+      dz = second.z - p1.z
+      w_in = Math.hypot(dx, dy)
 
       if w_in <= TOL_IN
-        return failure(:second_point, '两点水平投影重合，门板宽度为零，请重新点取第二点')
-      end
-      if h_in <= TOL_IN
-        return failure(:second_point, '两点等高，门板高度为零，请重新点取第二点')
+        reason = plane_name ? '锁定平面上的两点共线或重合，无法形成矩形，请重新点取第二点' : '两点水平投影重合，门板宽度为零，请重新点取第二点'
+        return failure(:second_point, reason)
       end
 
-      low, high = p1.z <= p2.z ? [p1, p2] : [p2, p1]
+      if dz.abs < 1e-3
+        return horizontal_two_points(p1, second, view_direction) if dx.abs > 1e-3 && dy.abs > 1e-3
+
+        reason = plane_name ? '锁定平面上的两点共线或重合，无法形成矩形，请重新点取第二点' : '两点等高，门板高度为零，请重新点取第二点'
+        return failure(:second_point, reason)
+      end
+
+      low, high = p1.z <= second.z ? [p1, second] : [second, p1]
       h_dir = unit(Geom::Vector3d.new(high.x - low.x, high.y - low.y, 0))
       return failure(:second_point, '两点水平投影重合，门板宽度为零，请重新点取第二点') unless h_dir
 
@@ -99,12 +124,36 @@ module SuDoor
       corners = [
         low,
         add(low, scale(h_dir, w_in)),
-        add(add(low, scale(h_dir, w_in)), scale(Z_AXIS, h_in)),
-        add(low, scale(Z_AXIS, h_in))
+        add(add(low, scale(h_dir, w_in)), scale(Z_AXIS, dz.abs)),
+        add(low, scale(Z_AXIS, dz.abs))
       ]
       n0 = h_dir.cross(Z_AXIS)
       framed = frame_facing_camera(:two_points, corners, Z_AXIS, n0, view_direction)
       framed || failure(:second_point, '无法由两点构造门板区域，请重新点取')
+    end
+
+    def horizontal_two_points(p1, p2, view_direction)
+      z = p1.z
+      min_x, max_x = [p1.x, p2.x].minmax
+      min_y, max_y = [p1.y, p2.y].minmax
+      corners = [
+        Geom::Point3d.new(min_x, min_y, z),
+        Geom::Point3d.new(max_x, min_y, z),
+        Geom::Point3d.new(max_x, max_y, z),
+        Geom::Point3d.new(min_x, max_y, z)
+      ]
+      framed = frame_facing_camera(:two_points, corners, Y_AXIS, Z_AXIS, view_direction)
+      framed || failure(:second_point, '无法由两点构造门板区域，请重新点取')
+    end
+
+    def normalize_plane(plane)
+      return nil if plane.nil?
+
+      case plane.to_s.downcase
+      when 'xy', 'z', 'blue', 'up', 'horizontal' then :xy
+      when 'xz', 'y', 'green', 'left' then :xz
+      when 'yz', 'x', 'red', 'right' then :yz
+      end
     end
 
     # C 三点：P1→P2 为底边，高为 P3 到直线 P1P2 的垂距，向上方向取 P3 所在侧。

@@ -10,6 +10,11 @@ module SuDoor
   # 拾取过程中不修改模型几何。
   class PickTool
     MODE_LABELS = { face: '选面', two_points: '两点', three_points: '三点' }.freeze
+    PLANE_LOCKS = {
+      xy: { key: :VK_UP, fallback: 38, label: 'XY 水平面（蓝轴 ↑）' },
+      xz: { key: :VK_LEFT, fallback: 37, label: 'XZ 竖直面（绿轴 ←）' },
+      yz: { key: :VK_RIGHT, fallback: 39, label: 'YZ 竖直面（红轴 →）' }
+    }.freeze
 
     COLOR_VALID = Sketchup::Color.new(232, 112, 34)
     COLOR_INVALID = Sketchup::Color.new(204, 58, 52)
@@ -46,6 +51,13 @@ module SuDoor
     end
 
     def onKeyDown(key, _repeat, _flags, view)
+      if @mode == :two_points && !@finished
+        plane = lock_plane_for_key(key)
+        if plane
+          toggle_plane_lock(plane, view)
+          return true
+        end
+      end
       return false unless key == 9
 
       modes = MODE_LABELS.keys
@@ -117,6 +129,7 @@ module SuDoor
     def reset_state
       @points = []
       @references = []
+      @plane_lock = nil
       @hover_ip = nil
       @hover_point = nil
       @hover_face = nil
@@ -175,7 +188,11 @@ module SuDoor
     def update_point_hover(view, x, y)
       ip = safe_input_point(view, x, y)
       @hover_ip = ip
-      @hover_point = ip && ip.valid? && ip.position ? ip.position : nil
+      point = ip && ip.valid? && ip.position ? ip.position : nil
+      if point && @mode == :two_points && @points.size == 1 && @plane_lock
+        point = PickGeometry.project_to_plane(@points[0], point, @plane_lock)
+      end
+      @hover_point = point
     end
 
     def click_face(view, x, y)
@@ -226,12 +243,13 @@ module SuDoor
         return
       end
 
-      space = PickGeometry.two_points(@points[0], point, view_direction: view.camera.direction)
+      space = PickGeometry.two_points(@points[0], point, view_direction: view.camera.direction,
+                                                              plane: @plane_lock)
       if space[:ok]
         finish_with_space(space)
       else
         # 仅重取第二点：保留第一个点，等待用户重新点取对角点 2。
-        @hover_point = point
+        @hover_point = @plane_lock ? PickGeometry.project_to_plane(@points[0], point, @plane_lock) : point
         update_status("两点：#{space[:reason]}", force: true)
       end
     end
@@ -312,10 +330,11 @@ module SuDoor
       when :face
         '选面：将鼠标悬停在完整矩形面上，单击确认（Esc 取消）'
       when :two_points
+        lock = @plane_lock ? " · 已锁定#{PLANE_LOCKS[@plane_lock][:label]}" : ''
         if @points.empty?
-          '两点：单击矩形门板的一角作为对角点 1（Esc 取消）'
+          "两点：单击矩形门板的一角作为对角点 1（↑蓝轴 / ←绿轴 / →红轴 锁平面，Esc 取消）#{lock}"
         else
-          '两点：单击对角点 2，水平投影为宽、沿蓝轴距离为高（Esc 重取第 1 点）'
+          "两点：单击对角点 2，自动识别水平或竖直矩形#{lock}（Esc 重取第 1 点）"
         end
       when :three_points
         case @points.size
@@ -334,6 +353,26 @@ module SuDoor
 
       @last_status = text
       Sketchup.set_status_text(text.to_s)
+    end
+
+    def virtual_key(name, fallback)
+      return Object.const_get(name) if Object.const_defined?(name)
+      return Sketchup.const_get(name) if defined?(Sketchup) && Sketchup.const_defined?(name)
+
+      fallback
+    end
+
+    def lock_plane_for_key(key)
+      PLANE_LOCKS.each do |plane, info|
+        return plane if key == virtual_key(info[:key], info[:fallback])
+      end
+      nil
+    end
+
+    def toggle_plane_lock(plane, view)
+      @plane_lock = @plane_lock == plane ? nil : plane
+      update_prompt
+      view.invalidate if view
     end
 
     # ---------------- 拾取辅助 ----------------
@@ -402,7 +441,8 @@ module SuDoor
       when :two_points
         return unless @points.size == 1 && @hover_point
 
-        preview = PickGeometry.two_points(@points[0], @hover_point, view_direction: view.camera.direction)
+        preview = PickGeometry.two_points(@points[0], @hover_point, view_direction: view.camera.direction,
+                                                                  plane: @plane_lock)
         if preview[:ok]
           draw_region(view, preview)
         else
