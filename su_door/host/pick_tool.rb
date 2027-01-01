@@ -17,12 +17,13 @@ module SuDoor
     COLOR_BASE = Sketchup::Color.new(232, 112, 34)
     COLOR_GUIDE = Sketchup::Color.new(90, 90, 90)
 
-    def initialize(mode, on_complete: nil, on_cancel: nil)
+    def initialize(mode, on_complete: nil, on_cancel: nil, on_mode: nil)
       @mode = mode.to_sym
       raise ArgumentError, "不支持的拾取方式：#{mode}" unless MODE_LABELS.key?(@mode)
 
       @on_complete = on_complete
       @on_cancel = on_cancel
+      @on_mode = on_mode
       reset_state
     end
 
@@ -101,14 +102,17 @@ module SuDoor
 
     # ---------------- 状态机 ----------------
 
-    private
-
     def switch_mode(mode, view)
+      return if @finished || !MODE_LABELS.key?(mode)
+
       @mode = mode
       reset_state
       update_prompt
       view.invalidate
+      @on_mode&.call(mode)
     end
+
+    private
 
     def reset_state
       @points = []

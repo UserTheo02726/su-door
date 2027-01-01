@@ -5,8 +5,23 @@ const DoorCanvas = (() => {
   const get = id => document.getElementById(id);
   const label = { left: '左开', right: '右开', up: '上翻', down: '下翻' };
   const px = value => value + 'px';
-  const precision = value => String(Number(value.toFixed(6)));
-  const dimension = (value, axis) => axis === 'col' && Number.isInteger(value) ? value.toFixed(1) : precision(value);
+  function fmtDim(value, isWidth = false) {
+    if (!Number.isFinite(value)) return '0';
+    const rounded4 = Math.round(value * 10000) / 10000;
+    if (Math.abs(value * 1000 - Math.round(value * 1000)) > 1e-3 &&
+        Math.abs(value * 10000 - Math.round(value * 10000)) > 1e-2) return '≈' + value.toFixed(3);
+    return isWidth && Number.isInteger(rounded4) ? rounded4.toFixed(1) : String(rounded4);
+  }
+
+  const dimension = (value, axis) => fmtDim(value, axis === 'col');
+
+  function indexToLabel(index) {
+    let text = '';
+    for (let i = index + 1; i > 0; i = Math.floor((i - 1) / 26)) {
+      text = String.fromCharCode(65 + (i - 1) % 26) + text;
+    }
+    return text;
+  }
 
   function contained(box, rect) {
     return rect.left >= box.left && rect.top >= box.top && rect.right <= box.right && rect.bottom <= box.bottom;
@@ -133,6 +148,10 @@ const DoorCanvas = (() => {
       this.plan = get('boardFrame');
       this.popup = get('doorPopover');
       this.context = get('contextBar');
+      this.empty = element('div', 'canvas-empty');
+      this.empty.textContent = '请在 SketchUp 视口中拾取矩形面，或点击左侧三种方式切换';
+      this.empty.hidden = true;
+      this.stage.append(this.empty);
       this.nodes = new Map();
       this.selected = [];
       this.rules = [];
@@ -175,8 +194,10 @@ const DoorCanvas = (() => {
       this.state = state;
       const { params, region, layout, selection } = state;
       get('layoutModePill').textContent = params.cols + ' 列 × ' + params.rows + ' 行';
-      const size = (w, h) => precision(w) + ' × ' + precision(h) + ' mm';
-      get('stagePickedBadge').textContent = '拾取面 ' + size(region.width_mm, region.height_mm);
+      const size = (w, h) => fmtDim(w) + ' × ' + fmtDim(h) + ' mm';
+      this.empty.hidden = !!region;
+      get('stagePickedBadge').hidden = !region;
+      get('stagePickedBadge').textContent = region ? '拾取面 ' + size(region.width_mm, region.height_mm) : '';
       get('frameSizeBadge').textContent = layout ? '成品 ' + size(layout.bounds.w, layout.bounds.h) : '';
       const ids = new Set(selection);
       this.selected = layout?.doors.filter(d => ids.has(d.id)) || [];
@@ -197,15 +218,14 @@ const DoorCanvas = (() => {
       this.wrap.style.display = layout ? 'block' : 'none';
       get('selectAllBtn').disabled = !layout;
       for (const door of layout?.doors || []) {
-        const { node, mark, pill } = this.nodes.get(door.id);
+        const { node, mark, pill, badge } = this.nodes.get(door.id);
         const selected = ids.has(door.id);
         const conflict = affected(door, issue);
         node.classList.toggle('selected', selected);
         node.classList.toggle('conflict', conflict);
         node.setAttribute('aria-selected', String(selected));
-        node.style.background = conflict ? '#fee2e2' : selected ? '#7dd3fc' : '#bae6fd';
-        node.style.boxShadow = conflict ? 'inset 0 0 0 3px #dc2626' :
-          selected ? 'inset 0 0 0 3px #0284c7' : 'inset 0 0 0 1px #38bdf8';
+        badge.textContent = [layout.locks.col[door.col] ? '宽锁' : '', layout.locks.row[door.row] ? '高锁' : '']
+          .filter(Boolean).join('·');
         node.title = '第 ' + (door.row + 1) + ' 行 · 第 ' + (door.col + 1) + ' 列 · ' +
           label[door.opening] + ' · ' + size(door.w, door.h);
         mark.setAttribute('viewBox', '0 0 ' + door.w + ' ' + door.h);
@@ -218,23 +238,26 @@ const DoorCanvas = (() => {
 
     buildGrid(layout) {
       for (const door of layout.doors) {
-        const node = element('div', 'door', {
-          position: 'absolute', display: 'grid', placeItems: 'center', cursor: 'pointer',
-          overflow: 'hidden', userSelect: 'none', border: 'none', borderRadius: '0'
-        });
+        const node = element('div', 'cell');
         node.tabIndex = 0;
-        node.dataset.door = door.id;
+        node.dataset.cellId = door.id;
         node.setAttribute('role', 'option');
-        node.innerHTML = '<svg width="100%" height="100%" style="position:absolute;inset:0;pointer-events:none" ' +
-          'preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="black" stroke-width="1.5" ' +
-          'stroke-dasharray="7 4" stroke-linejoin="miter" vector-effect="non-scaling-stroke"/></svg>';
+        const name = element('span', 'cell-label');
+        name.textContent = indexToLabel(door.row * layout.widths.length + door.col);
+        const check = element('span', 'cell-check');
+        check.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+          'stroke-width="3" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+        node.innerHTML = '<svg class="cell-svg" preserveAspectRatio="none" aria-hidden="true">' +
+          '<polyline stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
         const mark = node.firstElementChild;
         const pill = button('', () => this.choose([door.id], false, door.id), 'swing-pill');
-        Object.assign(pill.style, { position: 'relative', borderRadius: '14px', padding: '4px 10px',
-          border: '1px solid #7dd3fc', background: '#fff', color: '#075985', cursor: 'pointer' });
-        node.append(pill);
+        pill.dataset.openPopover = door.id;
+        const badge = element('span', 'cell-lock-badge');
+        node.prepend(check);
+        node.prepend(name);
+        node.append(pill, badge);
         this.plan.append(node);
-        this.nodes.set(door.id, { node, mark, pill });
+        this.nodes.set(door.id, { node, check, mark, pill, badge });
       }
       for (const axis of ['col', 'row']) {
         const col = axis === 'col';
@@ -256,8 +279,8 @@ const DoorCanvas = (() => {
     }
 
     createDimension(axis) {
-      const group = element('div', 'dim-lock-group', { display: 'flex', width: '96px', alignItems: 'center' });
-      const input = element('input', 'num', { width: '66px', textAlign: 'center' });
+      const group = element('div', 'dim-chip', { width: '96px' });
+      const input = element('input', 'num', { width: '72px' });
       input.type = 'text';
       const lock = this.popDims[axis][1].cloneNode(true);
       lock.removeAttribute('id');
@@ -273,6 +296,7 @@ const DoorCanvas = (() => {
       input.inputMode = 'decimal';
       input.readOnly = values.length === 1 || locked;
       this.setInput(input, values[index], axis);
+      input.parentElement.classList.toggle('locked', locked);
       lock.classList.toggle('locked', locked);
       lock.setAttribute('aria-pressed', String(locked));
       lock.title = (locked ? '解锁' : '锁定') + (axis === 'col' ? '列宽' : '行高');
@@ -305,13 +329,15 @@ const DoorCanvas = (() => {
       place(this.plan, dx, dy, bounds.w * scale, bounds.h * scale);
       const centers = { row: [], col: [] };
       for (const door of doors) {
-        const { node, pill } = this.nodes.get(door.id);
+        const { node, check, pill, badge } = this.nodes.get(door.id);
         const x = (door.x - bounds.x) * scale;
         const y = (bounds.y + bounds.h - door.y - door.h) * scale;
         const dw = door.w * scale;
         const dh = door.h * scale;
         place(node, x, y, dw, dh);
-        pill.style.display = dw < 76 || dh < 42 ? 'none' : 'block';
+        check.hidden = node.getAttribute('aria-selected') !== 'true' || dw <= 46 || dh <= 46;
+        pill.hidden = dw < 68 || dh < 48;
+        badge.hidden = !badge.textContent || dw < 95 || dh < 56;
         centers.col[door.col] = dx + x + dw / 2;
         centers.row[door.row] = dy + y + dh / 2;
       }
@@ -320,6 +346,7 @@ const DoorCanvas = (() => {
       get('zoomInBtn').disabled = this.zoom >= 6;
       get('zoomOutBtn').disabled = this.zoom <= 0.25;
       this.refreshPopup();
+      this.positionBatchMenu();
     }
 
     renderRulers(centers) {
@@ -355,13 +382,15 @@ const DoorCanvas = (() => {
       const count = this.selected.length;
       const pair = count === 2 && canPair && first.row === second.row && Math.abs(first.col - second.col) === 1;
       this.candidate = layout && widthCandidate(layout.widths, layout.locks.col);
-      const key = JSON.stringify([count, first?.id, pair, !!this.candidate]);
+      const key = JSON.stringify([!!this.state.region, !!layout, count, first?.id, pair, !!this.candidate]);
       if (key !== this.contextKey) {
         this.contextKey = key;
         this.context.replaceChildren();
         this.batchMenu = null;
         this.inline = [];
-        if (!count) {
+        if (!layout) {
+          this.context.append(this.state.region ? '请调整参数' : '等待拾取');
+        } else if (!count) {
           this.context.append('单击选门 · Ctrl 多选 · 拖框选择 · 中键拖动平移 · 双击设置');
         } else if (count === 1) {
           for (const axis of ['col', 'row']) {
@@ -378,22 +407,31 @@ const DoorCanvas = (() => {
         } else {
           this.context.append('已选 ' + count + ' 扇');
           if (pair) this.context.append(button('设为对开', () => this.submit({ type: 'pair' })));
-          const group = element('div', '', { position: 'relative' });
-          const menu = this.batchMenu = element('div', 'swing-cards', {
-            position: 'absolute', bottom: '100%', left: '0', zIndex: '10', width: '240px',
-            background: '#fff', padding: '8px', boxShadow: '0 3px 16px #0f172a26'
-          });
+          const group = element('div', 'split-btn-group');
+          const menu = this.batchMenu = element('div', 'inline-menu swing-cards');
           show(menu, false);
           cards(menu, opening => {
             this.submit({ type: 'batch_opening', opening });
             this.closePopup();
           });
-          group.append(button('批量开向 ▾', () => show(menu, menu.hidden, 'grid')), menu);
+          group.append(button('批量开向 ▾', () => {
+            show(menu, menu.hidden, 'grid');
+            this.positionBatchMenu();
+          }), menu);
           this.context.append(group);
         }
         if (this.candidate) this.context.append(button('优化门宽', () => this.optimize(this.candidate)));
       }
       for (const { axis, input, lock } of this.inline) this.dimension(axis, first[axis], input, lock);
+    }
+
+    positionBatchMenu() {
+      const menu = this.batchMenu;
+      if (!menu || menu.hidden) return;
+      menu.style.transform = '';
+      const { left, right } = menu.getBoundingClientRect();
+      const shift = Math.max(8 - left, Math.min(0, window.innerWidth - 8 - right));
+      if (shift) menu.style.transform = 'translateX(' + px(shift) + ')';
     }
 
     choose(ids, toggle = false, popupId = null) {
@@ -424,7 +462,7 @@ const DoorCanvas = (() => {
       show(this.popup, true);
       const { node, pill } = this.nodes.get(door.id);
       const area = this.stage.getBoundingClientRect();
-      const r = (pill.style.display === 'none' ? node : pill).getBoundingClientRect();
+      const r = (pill.hidden ? node : pill).getBoundingClientRect();
       const box = { left: r.left - area.left, right: r.right - area.left, top: r.top - area.top, bottom: r.bottom - area.top };
       this.popup.style.maxHeight = px(area.height - 16);
       this.popup.style.overflowY = 'auto';
@@ -460,13 +498,13 @@ const DoorCanvas = (() => {
       get('popoverCloseBtn').onclick = () => this.closePopup();
       this.stage.onclick = event => {
         if (this.dragged || !this.state?.layout || event.target.closest('button, input, #doorPopover')) return;
-        const id = event.target.closest('[data-door]')?.dataset.door;
+        const id = event.target.closest('[data-cell-id]')?.dataset.cellId;
         if (!id) return this.choose([]);
         const open = event.detail === 2;
         this.choose([id], !open && event.ctrlKey, open ? id : null);
       };
       this.plan.onkeydown = event => {
-        const id = event.target.dataset.door;
+        const id = event.target.dataset.cellId;
         if (id && ['Enter', ' '].includes(event.key)) {
           event.preventDefault();
           this.choose([id], event.ctrlKey, event.key === 'Enter' ? id : null);
@@ -531,7 +569,7 @@ const DoorCanvas = (() => {
     }
   }
 
-  return { Preview, contained, popupPosition, visibleTicks, dimension, precision, widthCandidate, affected, show, button };
+  return { Preview, contained, popupPosition, visibleTicks, dimension, fmtDim, widthCandidate, affected, show, button };
 })();
 
 if (typeof module !== 'undefined') module.exports = DoorCanvas;

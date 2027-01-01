@@ -694,6 +694,14 @@ input, select, button {
   cursor: grabbing;
 }
 
+.canvas-empty {
+  color: var(--muted);
+  font-weight: 600;
+  line-height: 1.8;
+  text-align: center;
+  cursor: default;
+}
+
 .toast-bar {
   position: absolute;
   top: 12px;
@@ -993,8 +1001,9 @@ input, select, button {
   background: var(--pink-soft);
 }
 
-
-
+.cell [hidden] {
+  display: none;
+}
 
 .cell-lock-badge {
   position: absolute;
@@ -1215,13 +1224,14 @@ input, select, button {
   position: absolute;
   bottom: calc(100% + 6px);
   right: 0;
+  left: auto;
   z-index: 45;
   background: var(--surface);
   border: 1px solid var(--edge);
   border-radius: 8px;
   box-shadow: var(--shadow-lg);
   padding: 10px;
-  min-width: 224px;
+  width: min(240px, calc(100vw - 16px));
   display: flex;
   flex-direction: column;
   gap: 8px;

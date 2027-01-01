@@ -15,6 +15,8 @@ end
 T.test('入口装配：菜单与工具栏共用一条命令及本地图标') do
   command = SuDoor::Main.command
   T.assert(command.is_a?(UI::Command))
+  T.assert_equal('logo_24.png', File.basename(command.small_icon))
+  T.assert_equal('logo_32.png', File.basename(command.large_icon))
   [command.small_icon, command.large_icon].each do |icon|
     T.assert_equal("\x89PNG\r\n\x1A\n".b, File.binread(icon, 8))
   end
@@ -23,19 +25,28 @@ T.test('入口装配：菜单与工具栏共用一条命令及本地图标') do
   T.assert(command.equal?(SuDoor::Main.command))
 end
 
-T.test('拾取中按 Tab 清空未完成的点，依次循环三种方式') do
+T.test('未预选先打开面板，收到首拾请求后按 Tab 可循环三种方式') do
   model = Sketchup.active_model
-  T.assert(SuDoor::Main.start_pick)
-  tool = SuDoor::Main.active_tool
-  T.assert(tool.is_a?(SuDoor::PickTool))
-  T.assert_raises(ArgumentError) { SuDoor::PickTool.new(:invalid) }
-  %i[two_points three_points face].each do |mode|
-    tool.instance_variable_get(:@points) << T.mm_point(0, 0, 0)
-    T.assert(tool.onKeyDown(9, 1, 0, model.active_view))
-    T.assert_equal(mode, tool.instance_variable_get(:@mode))
-    T.assert_equal([], tool.instance_variable_get(:@points))
+  previous = model.selection.to_a
+  model.selection.clear
+  panel = SuDoor::Main.start_pick
+  begin
+    T.assert(panel.is_a?(SuDoor::DialogController::Panel))
+    T.assert_equal(nil, panel.send(:snapshot, 0)['state']['region'])
+    panel_request(panel, 1, 0, 'repick', method: 'face')
+    tool = model.tools.active_tool
+    T.assert(tool.is_a?(SuDoor::PickTool))
+    T.assert_raises(ArgumentError) { SuDoor::PickTool.new(:invalid) }
+    %i[two_points three_points face].each do |mode|
+      tool.instance_variable_get(:@points) << T.mm_point(0, 0, 0)
+      T.assert(tool.onKeyDown(9, 1, 0, model.active_view))
+      T.assert_equal(mode, tool.instance_variable_get(:@mode))
+      T.assert_equal([], tool.instance_variable_get(:@points))
+    end
+  ensure
+    panel.close if panel.is_a?(SuDoor::DialogController::Panel)
+    model.selection.add(previous) unless previous.empty?
   end
-  model.select_tool(nil)
 end
 
 T.test('生成只接受当前快照，成功后重复点击不再创建实体') do

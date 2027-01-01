@@ -36,12 +36,12 @@ module SuDoor
       PICK_METHODS = { 'face' => :face, 'diag' => :two_points, '3pt' => :three_points }.freeze
 
       def initialize(region, store: ConfigStore.default_store)
-        @session = Session.new(region)
+        @session = Session.new(region) if region
         @store = store
         @model = Sketchup.active_model
         # 取区可随面板历史恢复，保留拾取当时的几何快照，不能在撤销时重新采样。
         @references = {}.compare_by_identity
-        @references[region] = Reference.new(@model, region)
+        @references[region] = Reference.new(@model, region) if region
         @last_seq = 0
         @closed = false
         @generating = false
@@ -51,20 +51,21 @@ module SuDoor
 
       def open
         @dialog = UI::HtmlDialog.new(
-          dialog_title: 'su-door 门板设计', preferences_key: 'su-door.dialog.v2',
-          scrollable: false, resizable: true, width: 1200, height: 850,
-          min_width: 540, min_height: 380, style: UI::HtmlDialog::STYLE_DIALOG
+          dialog_title: 'su-door 门板设计', preferences_key: 'su-door.dialog.v3',
+          scrollable: false, resizable: true, width: 1120, height: 760,
+          min_width: 920, min_height: 620, style: UI::HtmlDialog::STYLE_DIALOG
         )
         @dialog.add_action_callback('dialog_ready') { |_ctx| send_state(snapshot(0)) }
         @dialog.add_action_callback('dispatch') { |_ctx, payload| receive(payload) }
         @dialog.add_action_callback('cancel') { |_ctx| close unless @generating }
         @dialog.add_action_callback('cancel_pick') { |_ctx| cancel_pick }
+        @dialog.add_action_callback('switch_pick') { |_ctx, payload| switch_pick(payload) }
         @dialog.set_file(File.join(UI_DIR, 'dialog.html'))
         @dialog.set_on_closed { close(window_closed: true) }
         @dialog.show
         @dialog.center
         @preview = PreviewTool.new(@model) { close unless @generating }
-        @preview.update(@session)
+        @preview.update(@session) if @session
         self
       end
 
@@ -92,7 +93,7 @@ module SuDoor
         return unless seq.is_a?(Integer) && seq > @last_seq
 
         @last_seq = seq
-        raise Rejected.new('stale', 'revision') unless data['revision'] == @session.state['revision']
+        raise Rejected.new('stale', 'revision') unless data['revision'] == panel_state['revision']
 
         intent = data.fetch('intent')
         if @pending
@@ -111,6 +112,7 @@ module SuDoor
         end
 
         return start_repick(seq, intent) if intent['type'] == 'repick'
+        raise Rejected.new('invalid', 'region', message: '请先拾取矩形面') unless @session
 
         revision = @session.state['revision']
         result = execute(intent)
@@ -128,6 +130,13 @@ module SuDoor
       end
 
       private
+
+      # 首次拾取前只显示默认参数，不创建虚拟取区或可撤销的布局。
+      def panel_state
+        return @session.state if @session
+
+        { 'revision' => 0, 'params' => Params.defaults, 'region' => nil, 'layout' => nil, 'selection' => [] }
+      end
 
       def reference
         @references.fetch(@session.state['region'])
@@ -220,28 +229,33 @@ module SuDoor
         mode = PICK_METHODS.fetch(intent['method']) { raise Rejected.new('choice', 'method') }
         @picker = PickTool.new(
           mode,
+          on_mode: proc { |current| show_pick_method(current) },
           on_complete: proc { |region| finish_repick(seq, region) },
           on_cancel: proc { finish_repick(seq, nil) }
         )
-        if @dialog
-          @window_size = @dialog.get_size
-          @dialog.execute_script('window.SuDoor.picking(true)')
-          @dialog.set_size(540, 380)
-        end
         @model.select_tool(@picker)
+        show_pick_method(mode)
         nil
       rescue StandardError
-        @picker = nil
-        restore_window
+        picker, @picker = @picker, nil
+        @model.select_tool(nil) if picker && @model.valid? && @model.tools.active_tool.equal?(picker)
         raise
       end
 
-      def restore_window
-        return unless @window_size
+      def show_pick_method(mode)
+        @dialog&.execute_script("window.SuDoor.picking(#{JSON.generate(PICK_METHODS.key(mode))}, #{@last_seq})")
+      end
 
-        @dialog.set_size(*@window_size)
-        @window_size = nil
-        @dialog.execute_script('window.SuDoor.picking(false)')
+      # 切换方式继续使用同一条未完成的拾取请求。
+      def switch_pick(payload)
+        return unless @picker && @model.valid? && Sketchup.active_model == @model
+
+        data = JSON.parse(payload)
+        return unless data['seq'] == @last_seq
+
+        @picker.switch_mode(PICK_METHODS.fetch(data['method']), @model.active_view)
+      rescue JSON::ParserError, KeyError => e
+        warn "[su-door] 无效的拾取方式：#{e.message}"
       end
 
       def cancel_pick
@@ -254,9 +268,8 @@ module SuDoor
         @picker = nil
         return if @closed
 
-        restore_window
-        result = region ? replace_region(region) : { 'notice' => '已取消重新拾取' }
-        @preview&.update(@session)
+        result = region ? replace_region(region) : { 'notice' => '已取消拾取' }
+        @preview&.update(@session) if @session
         send_state(snapshot(seq).merge(result))
         focus
       rescue StandardError => e
@@ -269,7 +282,12 @@ module SuDoor
 
         fresh = Reference.new(@model, region)
         fresh.check!
-        result = @session.apply('type' => 'repick', 'region' => region)
+        result = if @session
+                   @session.apply('type' => 'repick', 'region' => region)
+                 else
+                   @session = Session.new(region)
+                   { 'ok' => true }
+                 end
         return result unless result['ok']
 
         key = @session.state['region']
@@ -294,9 +312,9 @@ module SuDoor
 
       def snapshot(seq)
         {
-          'seq' => seq, 'state' => @session.state, 'invalid' => @invalid.dup,
+          'seq' => seq, 'state' => panel_state, 'invalid' => @invalid.dup,
           'configs' => config_names, 'presets' => ConfigStore::PRESETS.keys,
-          'reference_error' => reference_error, 'version' => VERSION
+          'reference_error' => @session && reference_error, 'version' => VERSION
         }
       end
 

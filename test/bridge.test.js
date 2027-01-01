@@ -98,6 +98,9 @@ test('标注拥挤时优先显示选中位置，保留足够间距', () => {
   assert.equal(dimension(447, 'col'), '447.0');
   assert.equal(dimension(184.2125, 'col'), '184.2125');
   assert.equal(dimension(716, 'row'), '716');
+  assert.equal(dimension(861.964415, 'row'), '≈861.964');
+  assert.equal(dimension(447.0000000001, 'col'), '447.0');
+  assert.equal(dimension(NaN), '0');
 });
 
 test('浮窗靠右换侧，靠下时限制在画布里', () => {
@@ -148,7 +151,7 @@ test('HTML 的 70 个唯一 ID 全部接线，脚本没有引用其他 ID', () =
 });
 
 // 用真实脚本和 HTML 的控件清单运行事件，宿主只在测试显式回包时推进会话。
-function dialog() {
+function dialog({ empty = false } = {}) {
   const handlers = {};
   const sent = [];
   const calls = [];
@@ -173,9 +176,19 @@ function dialog() {
       this.attrs = {};
       this.clientWidth = 840;
       this.clientHeight = 520;
-      this.classList = { toggle() {} };
+      this.classList = {
+        toggle: (name, active) => {
+          const names = new Set((this.className || '').split(' ').filter(Boolean));
+          if (active) names.add(name);
+          else names.delete(name);
+          this.className = [...names].join(' ');
+        }
+      };
     }
-    append(...nodes) { this.children.push(...nodes); }
+    append(...nodes) {
+      for (const node of nodes) if (node instanceof Element) node.parentElement = this;
+      this.children.push(...nodes);
+    }
     prepend(node) { this.children.unshift(node); }
     replaceChildren(...nodes) { this.children = nodes; }
     get options() { return this.children.flatMap(n => n.tag === 'optgroup' ? n.children : [n]); }
@@ -200,7 +213,7 @@ function dialog() {
       return selector === 'input[data-key]' ? this.tag === 'input' && !!this.dataset.key :
         selector.split(', ').includes(this.tag);
     }
-    closest(selector) { return selector === '[data-door]' && this.dataset.door ? this : null; }
+    closest(selector) { return selector === '[data-cell-id]' && this.dataset.cellId ? this : null; }
     focus() { document.activeElement = this; }
     blur() { emit('focusout', this); document.activeElement = document.body; }
     click() { if (!this.disabled) this.onclick({ target: this }); }
@@ -217,8 +230,10 @@ function dialog() {
   const app = new Element('div');
   const sidebar = new Element('aside');
   document.activeElement = document.body = new Element('body');
-  const window = { sketchup: {
+  dom.popWidthInput.parentElement = dom.popHeightInput.parentElement = new Element('div');
+  const window = { innerWidth: 1120, sketchup: {
     dialog_ready: () => calls.push('ready'), cancel: () => calls.push('cancel'),
+    switch_pick: json => calls.push(JSON.parse(json)), cancel_pick: () => calls.push('cancel_pick'),
     dispatch: json => sent.push(JSON.parse(json).intent)
   } };
   const context = vm.createContext({
@@ -256,9 +271,75 @@ function dialog() {
     emit('input', input);
   }
   const key = (target, key, ctrlKey = false) => emit('keydown', target, { key, ctrlKey });
-  reply();
-  return { dom, state, sent, calls, reply, emit, edit, key };
+  const waiting = { ...state, region: null, layout: null, can_undo: false, can_redo: false };
+  reply(empty ? { state: waiting } : {});
+  return { dom, state, sent, calls, reply, emit, edit, key, window, waiting };
 }
+
+test('首次空态自动拾取，可切换方式，取消后重试并显示真实布局', () => {
+  const { dom, sent, window, calls, key, waiting, reply } = dialog({ empty: true });
+  const guide = dom.canvasStage.children.find(n => n.className === 'canvas-empty');
+  assert.equal(guide.textContent, '请在 SketchUp 视口中拾取矩形面，或点击左侧三种方式切换');
+  assert.equal(guide.hidden, false);
+  assert.equal(dom.stagePickedBadge.hidden, true);
+  assert.equal(dom.generateBtn.disabled, true);
+  assert.deepEqual(sent, [{ type: 'repick', method: 'face' }]);
+  window.SuDoor.picking('face', 1);
+  dom.pickDiagBtn.click();
+  key(dom.canvasStage, 'Escape');
+  assert.deepEqual(calls, ['ready', { seq: 1, method: 'diag' }, 'cancel_pick']);
+  reply({ state: waiting });
+  assert.equal(sent.length, 1);
+  dom.pick3PtBtn.click();
+  assert.deepEqual(sent[1], { type: 'repick', method: '3pt' });
+  window.SuDoor.picking('3pt', 2);
+  reply();
+  window.SuDoor.picking('face', 1);
+  assert.equal(guide.hidden, true);
+  assert.equal(dom.boardFrame.children.length, 3);
+  assert.equal(dom.stagePickedBadge.hidden, false);
+  assert.equal(dom.generateBtn.disabled, false);
+  assert.equal(dom.canvasStage.inert, false);
+  dom.pickDiagBtn.click();
+  window.SuDoor.picking('diag', 3);
+  assert.equal(dom.generateBtn.disabled, true);
+  reply();
+  assert.equal(dom.generateBtn.disabled, false);
+});
+
+test('门扇按行编号，锁徽标随行列锁更新，尺寸读数共用原型精度且失焦不回写', () => {
+  const { dom, sent, state, reply } = dialog();
+  const cells = dom.boardFrame.children;
+  assert.deepEqual(cells.map(n => n.firstElementChild.textContent), ['A', 'B', 'C']);
+  const [name, check, mark, pill, badge] = cells[0].children;
+  assert.equal(name.className, 'cell-label');
+  assert.equal(check.hidden, true);
+  assert.equal(mark.tag, 'svg');
+  assert.equal(pill.className, 'swing-pill');
+  assert.equal(pill.hidden, false);
+  assert.equal(badge.hidden, true);
+  state.region.width_mm = 861.964415;
+  state.layout.bounds.h = 700 / 3;
+  state.layout.locks.col[0] = true;
+  state.layout.locks.row[0] = true;
+  state.selection = ['d0'];
+  pill.click();
+  reply();
+  assert.equal(check.hidden, false);
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, '宽锁·高锁');
+  assert.equal(cells[1].children.at(-1).textContent, '高锁');
+  assert.equal(dom.stagePickedBadge.textContent, '拾取面 ≈861.964 × 724 mm');
+  assert.equal(dom.frameSizeBadge.textContent, '成品 1004 × ≈233.333 mm');
+  assert.equal(dom.popWidthInput.value, '≈333.333');
+  dom.popWidthInput.blur();
+  assert.equal(sent.length, 1);
+  state.layout.locks.row[0] = false;
+  dom.popWidthLockBtn.click();
+  reply();
+  assert.equal(badge.textContent, '宽锁');
+  assert.equal(cells[1].children.at(-1).hidden, true);
+});
 
 test('首次点击光标置末，四则输入在 Enter、Tab、change、失焦时仅提交一次，Esc 恢复原值', () => {
   const { dom, sent, emit, edit, key, reply } = dialog();
@@ -385,7 +466,7 @@ test('双击打开浮窗，外围、内联和浮窗共用列宽锁，选开向�
 });
 
 test('完整选区恰好两扇相邻才能设为对开，整组选中只显示批量开向', () => {
-  const { dom, state, sent, reply } = dialog();
+  const { dom, state, sent, reply, window } = dialog();
   const action = name => dom.contextBar.children.find(n => n.textContent === name);
   dom.canvasStage.onclick({ target: dom.boardFrame.children[1], ctrlKey: true });
   assert.deepEqual(sent[0], { type: 'select', ids: ['d1'], toggle: true });
@@ -401,7 +482,15 @@ test('完整选区恰好两扇相邻才能设为对开，整组选中只显示�
   assert.equal(state.selection.length, 3);
   assert.equal(action('设为对开'), undefined);
   const group = dom.contextBar.children[1];
+  const menu = group.children[1];
+  assert.equal(menu.children.length, 4);
+  menu.getBoundingClientRect = () => ({ left: window.innerWidth - 230, right: window.innerWidth + 10 });
   group.firstElementChild.click();
+  assert.equal(menu.style.transform, 'translateX(-18px)');
+  group.firstElementChild.click();
+  menu.getBoundingClientRect = () => ({ left: -30, right: 210 });
+  group.firstElementChild.click();
+  assert.equal(menu.style.transform, 'translateX(38px)');
   group.children[1].children[1].click();
   assert.deepEqual(sent[3], { type: 'batch_opening', opening: 'right' });
 });
@@ -476,10 +565,11 @@ test('约束冲突只标红受影响的列，保留输入和差额，Esc 丢弃�
   assert.equal(dom.generateBtn.disabled, true);
   assert.match(dom.toastBar.textContent, /100\.25 mm/);
   assert.equal(dom.toastBar.style.color, '#b91c1c');
-  assert.deepEqual(dom.boardFrame.children.map(node => node.style.background), ['#bae6fd', '#fee2e2', '#bae6fd']);
+  assert.deepEqual(dom.boardFrame.children.map(node => node.className), ['cell', 'cell conflict', 'cell']);
+  assert.ok(dom.boardFrame.children.every(node => !node.style.background));
   key(input, 'Escape');
   assert.deepEqual(sent[1], { type: 'discard', key: 'col.1' });
   reply();
-  assert.equal(input.value, '333.333333');
+  assert.equal(input.value, '≈333.333');
   assert.equal(dom.generateBtn.disabled, false);
 });

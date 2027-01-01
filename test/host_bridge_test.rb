@@ -8,6 +8,37 @@ def panel_request(panel, seq, revision, type, **args)
   panel.request('seq' => seq, 'revision' => revision, 'intent' => intent)
 end
 
+T.test('空面板禁止生成，首拾可切换和取消，首次完成从有效矩形开始历史') do
+  panel = SuDoor::DialogController::Panel.new(nil, store: SuDoorMemoryStore.new)
+  model = Sketchup.active_model
+  begin
+    initial = panel.send(:snapshot, 0)
+    T.assert_equal([nil, nil, 0], initial['state'].values_at('region', 'layout', 'revision'))
+    T.assert_equal([2, 1], initial['state']['params'].values_at('cols', 'rows'))
+    T.assert_equal('invalid', panel_request(panel, 1, 0, 'generate', count: 2)['error']['code'])
+    panel_request(panel, 2, 0, 'repick', method: 'face')
+    tool = model.tools.active_tool
+    T.assert_equal(:face, tool.instance_variable_get(:@mode))
+    panel.send(:switch_pick, '{"seq":2,"method":"diag"}')
+    T.assert_equal(:two_points, tool.instance_variable_get(:@mode))
+    panel.send(:cancel_pick)
+    T.assert_equal(nil, panel.send(:snapshot, 2)['state']['region'])
+    panel_request(panel, 3, 0, 'repick', method: '3pt')
+    panel.send(:switch_pick, '{"seq":2,"method":"face"}')
+    tool = model.tools.active_tool
+    T.assert_equal(:three_points, tool.instance_variable_get(:@mode))
+    tool.instance_variable_get(:@on_complete).call(T.region)
+    state = panel.send(:snapshot, 3)['state']
+    T.assert_equal(T.region, state['region'])
+    T.assert_equal(2, state['layout']['count'])
+    T.assert_equal(false, state['can_undo'])
+    T.assert_equal(1, panel_request(panel, 4, 0, 'set', field: 'offset', value: 1)['state']['revision'])
+  ensure
+    panel.close
+    model.select_tool(nil) if model.tools.active_tool.equal?(tool)
+  end
+end
+
 T.test('编辑、撤销重做、显式保存与取消均不写模型，新命令不继承上次参数') do
   model = Sketchup.active_model
   before = [model.entities.size, model.materials.size, model.layers.size]

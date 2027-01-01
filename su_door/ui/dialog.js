@@ -2,7 +2,7 @@
   'use strict';
 
   const get = id => document.getElementById(id);
-  const { precision: display, show, button } = DoorCanvas;
+  const { fmtDim: display, show, button } = DoorCanvas;
   const bridge = new DoorBridge(json => window.sketchup.dispatch(json), render);
   const preview = new DoorCanvas.Preview(intent => bridge.submit(intent), setInput, optimize);
   const fields = {
@@ -25,11 +25,12 @@
   const presets = get('presetSelect');
   let configValue = '';
   let noticeTimer;
-  let picking = false;
+  let pickSeq = null;
+  generate.disabled = true;
 
   // 仅解析数字、括号和四则运算。未编辑字段始终保留宿主原始精度。
   function calculate(text) {
-    const source = text.replace(/−/g, '-').replace(/×/g, '*').replace(/÷/g, '/');
+    const source = text.replace(/^≈/, '').replace(/−/g, '-').replace(/×/g, '*').replace(/÷/g, '/');
     let pos = 0;
     const peek = () => {
       while (pos < source.length && /\s/.test(source[pos])) pos++;
@@ -136,12 +137,17 @@
     input.setAttribute('aria-invalid', String(!!(draft?.error || bridge.current.invalid?.[key])));
   }
 
-  function renderParams({ params, region, layout }) {
+  function highlightPick(current) {
     for (const [method, btn] of Object.entries(picks)) {
-      const active = method === (region.pick_tool || 'face');
+      const active = method === current;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
     }
+  }
+
+  function renderParams({ params, region, layout }) {
+    const method = { face: 'face', two_points: 'diag', three_points: '3pt' }[region?.mode];
+    highlightPick(method || region?.pick_tool || 'face');
     get('colsDecBtn').disabled = params.cols <= 1;
     get('rowsDecBtn').disabled = params.rows <= 1;
     for (const [key, check] of Object.entries(links)) check.checked = params[key];
@@ -219,7 +225,7 @@
 
   function optimize(widths) {
     const revision = bridge.current.state.revision;
-    modal('优化门宽', '从左至右的列宽（mm）为 ' + widths.join('、') + '。保持总净宽和现有锁。', [
+    modal('优化门宽', '从左至右的列宽（mm）为 ' + widths.map(w => display(w, true)).join('、') + '。保持总净宽和现有锁。', [
       ['确认应用差宽', () => {
         if (bridge.pending || bridge.current.state.revision !== revision) return message(problem({ code: 'stale' }), true);
         bridge.submit({ type: 'set', field: 'widths', value: widths });
@@ -245,8 +251,19 @@
     if (save) field.select();
   }
 
+  function restrictEditing(restricted) {
+    get('canvasStage').inert = restricted;
+    for (const control of [...Object.values(fields), ...Object.values(links), get('colsDecBtn'), get('rowsDecBtn'),
+      get('colsIncBtn'), get('rowsIncBtn'), get('toggleSplitGapBtn'), get('contextBar'), get('undoBtn'),
+      get('redoBtn'), get('equalizeBtn'), get('savePresetBtn'), get('morePresetBtn'), presets]) {
+      control.inert = restricted;
+    }
+  }
+
   function render(payload, sent) {
     const { state, invalid = {}, error, reference_error: referenceError } = payload;
+    if (sent?.type === 'repick') pickSeq = null;
+    restrictEditing(!state.region || pickSeq !== null);
     if (sent && ['accept', 'dismiss'].includes(sent.type)) closeModal();
     for (const [key, draft] of drafts) {
       if (sent && draft.intent === sent) {
@@ -261,7 +278,7 @@
     preview.render(state, issue, sent);
     if (bridge.confirming) confirmation(error, state.params);
     message(bridge.confirming ? '' : issue ? problem(issue) : payload.notice || '', issue);
-    const count = state.params.cols * state.params.rows;
+    const count = state.layout?.count ?? 0;
     const total = document.createElement('strong');
     total.textContent = String(count);
     get('statsText').replaceChildren('已布置 ', total, ' 扇');
@@ -272,9 +289,9 @@
     presets.disabled = blocked;
     get('equalizeBtn').disabled = blocked || !state.layout;
     for (const btn of Object.values(picks)) btn.disabled = blocked;
-    generate.disabled = blocked || !state.layout || bridge.generating || !!referenceError || !!state.error;
+    generate.disabled = blocked || !state.layout || pickSeq !== null || bridge.generating || !!referenceError || !!state.error;
     generate.textContent = bridge.generating ? '生成中…' : '生成 ' + count + ' 扇';
-    generate.title = issue ? problem(issue) : '整批写入当前模型';
+    generate.title = issue ? problem(issue) : state.region ? '整批写入当前模型' : '请先拾取矩形面';
   }
 
   function commit(input) {
@@ -333,7 +350,7 @@
       return;
     }
     if (event.key === 'Tab' && numeric(input)) commit(input);
-    if (event.ctrlKey && !input.matches('input, textarea, select') && backdrop.hidden && !picking) {
+    if (event.ctrlKey && !input.matches('input, textarea, select') && backdrop.hidden && pickSeq === null) {
       const key = event.key.toLowerCase();
       if (key === 'z' || key === 'y') {
         event.preventDefault();
@@ -342,7 +359,7 @@
     }
     if (event.key !== 'Escape') return;
     event.preventDefault();
-    if (picking) window.sketchup.cancel_pick('{}');
+    if (pickSeq !== null) window.sketchup.cancel_pick('{}');
     else if (!backdrop.hidden) dismiss();
     else if (numeric(input) && drafts.has(input.dataset.key)) {
       const key = input.dataset.key;
@@ -356,7 +373,10 @@
   });
 
   for (const [method, btn] of Object.entries(picks)) {
-    btn.onclick = () => bridge.submit({ type: 'repick', method });
+    btn.onclick = () => {
+      if (pickSeq !== null) window.sketchup.switch_pick(JSON.stringify({ seq: pickSeq, method }));
+      else bridge.submit({ type: 'repick', method });
+    };
   }
   for (const [field, check] of Object.entries(links)) {
     check.onchange = () => bridge.submit({ type: 'set', field, value: check.checked });
@@ -404,14 +424,20 @@
   };
 
   window.SuDoor = {
-    on_state: payload => bridge.receive(payload),
-    picking(active) {
-      picking = active;
-      document.body.classList.toggle('picking', active);
-      get('canvasStage').inert = active;
-      document.querySelector('.sidebar').inert = active;
+    on_state(payload) {
+      const initial = !bridge.current && payload.seq === 0;
+      bridge.receive(payload);
+      // 首拾和重拾共用请求序号，取消后留在空态，等待用户主动重试。
+      if (initial && !bridge.current?.state.region) bridge.submit({ type: 'repick', method: 'face' });
+    },
+    picking(method, seq) {
+      if (bridge.pending?.type !== 'repick' || seq <= bridge.current.seq) return;
+      pickSeq = seq;
+      highlightPick(method);
+      restrictEditing(true);
+      generate.disabled = true;
       preview.closePopup();
-      message(active ? '请在模型中拾取矩形面，Esc 取消' : '', false);
+      if (bridge.current.state.region) message('请在模型中拾取，Esc 取消', false);
     }
   };
   if (window.sketchup) window.sketchup.dialog_ready('{}');

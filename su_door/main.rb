@@ -11,7 +11,7 @@ module SuDoor
     COMMAND_NAME = 'su-door 柜体门板'
 
     class << self
-      attr_reader :command, :toolbar, :active_tool
+      attr_reader :command, :toolbar
 
       def setup
         return if setup?
@@ -19,8 +19,8 @@ module SuDoor
         @command = UI::Command.new(COMMAND_NAME) { start_pick }
         @command.tooltip = COMMAND_NAME
         @command.status_bar_text = '拾取矩形面，或按 Tab 切换两点、三点取区'
-        @command.small_icon = File.join(ICON_DIR, 'pick_face_24.png')
-        @command.large_icon = File.join(ICON_DIR, 'pick_face_32.png')
+        @command.small_icon = File.join(ICON_DIR, 'logo_24.png')
+        @command.large_icon = File.join(ICON_DIR, 'logo_32.png')
         UI.menu('Extensions').add_item(@command)
         @toolbar = UI::Toolbar.new(EXTENSION_NAME)
         @toolbar.add_item(@command)
@@ -42,12 +42,7 @@ module SuDoor
           return false
         end
 
-        region = preselected_region(model)
-        return DialogController.open_for_space(region) if region
-
-        @active_tool = PickTool.new(:face)
-        model.select_tool(@active_tool)
-        true
+        DialogController.open_for_space(preselected_region(model))
       rescue StandardError => e
         warn "[su-door] 启动拾取工具失败：#{e.class}: #{e.message}"
         UI.messagebox("su-door：启动拾取工具失败，#{e.message}")
