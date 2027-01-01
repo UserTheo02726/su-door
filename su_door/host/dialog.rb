@@ -49,6 +49,7 @@ module SuDoor
         @pending = nil
         @last_pick_mode = pick_mode_from_region(region)
         @picker_mode = nil
+        @picker_active = false
         @waiting_pick = false
         @pick_seq = nil
       end
@@ -61,7 +62,8 @@ module SuDoor
         )
         @dialog.add_action_callback('dialog_ready') { |_ctx| send_state(snapshot(0)) }
         @dialog.add_action_callback('dispatch') { |_ctx, payload| receive(payload) }
-        @dialog.add_action_callback('cancel') { |_ctx| close unless @generating }
+        @dialog.add_action_callback('cancel') { |_ctx| handle_cancel_action }
+        @dialog.add_action_callback('close') { |_ctx| close unless @generating }
         @dialog.add_action_callback('cancel_pick') { |_ctx| cancel_pick }
         @dialog.add_action_callback('switch_pick') { |_ctx, payload| switch_pick(payload) }
         @dialog.set_file(File.join(UI_DIR, 'dialog.html'))
@@ -83,6 +85,9 @@ module SuDoor
 
         @closed = true
         cancel_pick
+        @picker_active = false
+        @waiting_pick = false
+        @pick_seq = nil
         @preview&.close
         @references.each_value(&:close)
         @references.clear
@@ -90,17 +95,44 @@ module SuDoor
         @dialog&.close unless window_closed
       end
 
+      def cancel_draft
+        return { 'notice' => '' } if @closed || @generating
+
+        @picker = nil
+        @picker_active = false
+        @picker_mode = nil
+        @waiting_pick = false
+        @pick_seq = nil
+        @invalid = {}
+        @pending = nil
+        @references.each_value(&:close)
+        @references.clear
+        if @session
+          @session.reset_for_next_pick
+          @preview&.update(@session, activate: false)
+        end
+        notify_picking_state(false, @last_pick_mode)
+        schedule_tool_switch(nil)
+        { 'notice' => '已取消当前草稿，可重新拾取矩形面' }
+      end
+      alias cancel cancel_draft
+
       def request(data)
         return if @closed || @generating
-        return if @picker && !@waiting_pick
 
         seq = data.fetch('seq')
         return unless seq.is_a?(Integer) && seq > @last_seq
 
+        intent = data.fetch('intent')
+        return if @picker && !@waiting_pick && intent['type'] != 'cancel'
+
         @last_seq = seq
         raise Rejected.new('stale', 'revision') unless data['revision'] == panel_state['revision']
+        if intent['type'] == 'cancel'
+          result = cancel_draft
+          return snapshot(seq).merge(result)
+        end
 
-        intent = data.fetch('intent')
         if @waiting_pick
           raise Rejected.new('pending', 'grid') unless intent['type'] == 'repick'
 
@@ -251,10 +283,10 @@ module SuDoor
         mode = PICK_METHODS.fetch(intent['method']) { raise Rejected.new('choice', 'method') }
         @waiting_pick = false
         activate_picker(mode, seq)
-        show_pick_method(mode)
         nil
       rescue StandardError
         picker, @picker = @picker, nil
+        @picker_active = false
         @picker_mode = nil
         @pick_seq = nil
         schedule_tool_switch(nil) if picker && @model.valid? && @model.tools.active_tool.equal?(picker)
@@ -265,13 +297,57 @@ module SuDoor
         @pick_seq = seq
         @picker_mode = mode
         @last_pick_mode = mode
-        @picker = PickTool.new(
+        @picker_active = false
+        picker = nil
+        picker = PickTool.new(
           mode,
-          on_mode: proc { |current| show_pick_method(current) },
-          on_complete: proc { |region| finish_repick(@pick_seq, region) },
-          on_cancel: proc { finish_repick(@pick_seq, nil) }
+          on_mode: proc { |current| picker_mode_changed(picker, current) },
+          on_complete: proc { |region| finish_repick(picker, @pick_seq, region) },
+          on_cancel: proc { finish_repick(picker, @pick_seq, nil) },
+          on_activate: proc { picker_activated(picker) },
+          on_deactivate: proc { picker_deactivated(picker) }
         )
-        schedule_tool_switch(@picker, picker: @picker)
+        @picker = picker
+        schedule_tool_switch(picker, picker: picker)
+      end
+
+      def picker_activated(tool)
+        return if @closed
+        return unless @picker.equal?(tool)
+
+        @picker_active = true
+        show_pick_method(@picker_mode)
+        notify_picking_state(true, @picker_mode)
+      end
+
+      def picker_mode_changed(tool, mode)
+        return if @closed
+        return unless @picker.equal?(tool)
+
+        @picker_mode = mode
+        @last_pick_mode = mode
+        notify_picking_state(@picker_active, mode)
+      end
+
+      def picker_deactivated(tool)
+        return if @closed
+        return unless @picker.equal?(tool)
+
+        seq = @pick_seq || @last_seq
+        @picker = nil
+        @picker_active = false
+        @picker_mode = nil
+        @waiting_pick = false
+        @pick_seq = nil
+        notify_picking_state(false, @last_pick_mode)
+        send_state(snapshot(seq).merge('notice' => '已退出拾取')) if seq
+      end
+
+      def notify_picking_state(active, mode)
+        key = PICK_METHODS.key(mode || :face) || 'face'
+        @dialog&.execute_script(
+          "window.SuDoor.picking_state(#{active ? 'true' : 'false'}, #{JSON.generate(key)}, #{@last_seq})"
+        )
       end
 
       # HtmlDialog 回调内不能同步切工具；延后到当前提交/回调栈结束后执行。
@@ -283,6 +359,7 @@ module SuDoor
           next if picker && !@picker.equal?(picker)
 
           model.select_tool(tool)
+          model.active_view.invalidate if model.respond_to?(:active_view) && model.active_view
         end
         if defined?(UI) && UI.respond_to?(:start_timer)
           UI.start_timer(0.0, false) { run.call }
@@ -299,14 +376,16 @@ module SuDoor
         @pick_seq = seq
         @last_pick_mode = mode
         if @picker
-          if @picker_mode != mode
+          previous_mode = @picker_mode
+          @picker_mode = mode
+          if previous_mode != mode
             @picker.switch_mode(mode, @model.active_view)
-          else
+          elsif @picker_active
             show_pick_method(mode)
+            notify_picking_state(true, mode)
           end
         else
           activate_picker(mode, seq)
-          show_pick_method(mode)
         end
         nil
       end
@@ -334,17 +413,22 @@ module SuDoor
         @picker&.onCancel(1, @model.active_view) if @picker && @model.valid?
       end
 
-      def finish_repick(seq, region)
-        return unless @picker && seq == @last_seq
+      def finish_repick(picker, seq, region)
+        return unless @picker.equal?(picker) && seq == @last_seq
 
         @picker = nil
+        @picker_active = false
         @picker_mode = nil
         @pick_seq = nil
         @waiting_pick = false
         return if @closed
 
+        notify_picking_state(false, @last_pick_mode)
         result = region ? replace_region(region) : { 'notice' => '已取消拾取' }
         @preview&.update(@session) if @session
+        if @model && @model.valid? && @model.respond_to?(:active_view) && @model.active_view
+          @model.active_view.invalidate
+        end
         send_state(snapshot(seq).merge(result))
         focus
       rescue StandardError => e
@@ -394,9 +478,17 @@ module SuDoor
         @invalid = {}
         @pending = nil
         @preview&.update(@session, activate: false)
+        @model.active_view.invalidate if @model && @model.valid? && @model.respond_to?(:active_view) && @model.active_view
         mode = @last_pick_mode || :face
         @waiting_pick = true
         activate_picker(mode, @last_seq)
+      end
+
+      def handle_cancel_action
+        return if @closed || @generating
+
+        result = cancel_draft
+        send_state(snapshot(@last_seq).merge(result))
       end
 
       def snapshot(seq)
@@ -404,6 +496,8 @@ module SuDoor
           'seq' => seq, 'state' => panel_state, 'invalid' => @invalid.dup,
           'configs' => config_names, 'presets' => ConfigStore::PRESETS.keys,
           'reference_error' => @session && @session.state['region'] ? reference_error : nil,
+          'picking_active' => !@picker.nil? && @picker_active,
+          'pick_tool' => PICK_METHODS.key(@picker_mode || @last_pick_mode || :face) || 'face',
           'version' => VERSION
         }
       end

@@ -11,6 +11,10 @@ module SuDoor
       @closed = false
     end
 
+    def activate
+      Sketchup.active_model&.active_view&.invalidate
+    end
+
     def update(session, activate: true)
       return if @closed
       return unless @model && @model.valid? && Sketchup.active_model == @model
@@ -27,7 +31,7 @@ module SuDoor
         @revision = state['revision']
       end
       schedule_select_tool(self) if activate
-      @model.active_view.invalidate
+      Sketchup.active_model&.active_view&.invalidate
     end
 
     def close
@@ -96,6 +100,7 @@ module SuDoor
         else
           model.select_tool(tool)
         end
+        model.active_view.invalidate if model.respond_to?(:active_view) && model.active_view
       end
       if defined?(UI) && UI.respond_to?(:start_timer)
         UI.start_timer(0.0, false) { run.call }

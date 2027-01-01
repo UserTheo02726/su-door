@@ -264,3 +264,61 @@ T.test('生成后取消或关闭窗口仍清理取区工具并关闭面板') do
     panel.close unless panel.instance_variable_get(:@closed)
   end
 end
+
+T.test('取消草稿清空拾取面、锁、选区和历史并保留参数，不关闭面板') do
+  model = Sketchup.active_model
+  panel = SuDoor::DialogController::Panel.new(T.region(1200.0, 900.0), store: SuDoorMemoryStore.new)
+  begin
+    revision = 0
+    [['set', { field: 'cols', value: 3 }], ['set', { field: 'offset', value: -18 }],
+     ['lock', { axis: 'col', index: 0 }], ['select', { ids: ['1-1'] }]].each_with_index do |(type, args), i|
+      response = panel_request(panel, i + 1, revision, type, **args)
+      revision = response['state']['revision']
+    end
+    params = JSON.parse(JSON.generate(panel.send(:snapshot, 4)['state']['params']))
+    T.assert_equal(nil, panel_request(panel, 5, revision, 'repick', method: 'diag'))
+    T.assert_equal(true, panel.send(:snapshot, 5)['picking_active'])
+    T.assert_equal('diag', panel.send(:snapshot, 5)['pick_tool'])
+    response = panel_request(panel, 6, revision, 'cancel')
+    T.assert(response, '取消草稿应返回状态')
+    T.assert_equal(false, panel.instance_variable_get(:@closed))
+    T.assert_equal(false, response['picking_active'])
+    T.assert_equal('diag', response['pick_tool'])
+    state = response['state']
+    T.assert_equal([nil, nil], state.values_at('region', 'layout'))
+    T.assert_equal(params, state['params'])
+    T.assert_equal([], state['selection'])
+    T.assert_equal([false, false], state.values_at('can_undo', 'can_redo'))
+    T.assert(panel.instance_variable_get(:@references).empty?)
+    T.assert(!model.tools.active_tool.is_a?(SuDoor::PickTool))
+
+    panel.close
+    T.assert(panel.instance_variable_get(:@closed))
+    T.assert(panel.instance_variable_get(:@references).empty?)
+  ensure
+    panel.close unless panel.instance_variable_get(:@closed)
+    model.select_tool(nil)
+  end
+end
+
+T.test('外部切换工具触发 PickTool#deactivate 时 picking_active 归零且不反向切工具') do
+  model = Sketchup.active_model
+  panel = SuDoor::DialogController::Panel.new(T.region, store: SuDoorMemoryStore.new)
+  other = Object.new
+  other.define_singleton_method(:activate) {}
+  other.define_singleton_method(:deactivate) { |_view| }
+  begin
+    T.assert_equal(nil, panel_request(panel, 1, 0, 'repick', method: 'face'))
+    tool = model.tools.active_tool
+    T.assert(tool.is_a?(SuDoor::PickTool))
+    T.assert_equal(true, panel.send(:snapshot, 1)['picking_active'])
+    T.assert_equal('face', panel.send(:snapshot, 1)['pick_tool'])
+    model.select_tool(other)
+    T.assert(model.tools.active_tool.equal?(other), 'deactivate 不得反向调用 select_tool')
+    T.assert_equal(false, panel.send(:snapshot, 1)['picking_active'])
+    T.assert_equal(nil, panel.instance_variable_get(:@picker))
+  ensure
+    panel.close unless panel.instance_variable_get(:@closed)
+    model.select_tool(nil)
+  end
+end

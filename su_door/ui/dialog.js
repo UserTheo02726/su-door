@@ -26,6 +26,8 @@
   let configValue = '';
   let noticeTimer;
   let pickSeq = null;
+  let pickingActive = false;
+  let pickTool = 'face';
   generate.disabled = true;
 
   // 仅解析数字、括号和四则运算。未编辑字段始终保留宿主原始精度。
@@ -146,8 +148,6 @@
   }
 
   function renderParams({ params, region, layout }) {
-    const method = { face: 'face', two_points: 'diag', three_points: '3pt' }[region?.mode];
-    highlightPick(method || region?.pick_tool || 'face');
     get('colsDecBtn').disabled = params.cols <= 1;
     get('rowsDecBtn').disabled = params.rows <= 1;
     for (const [key, check] of Object.entries(links)) check.checked = params[key];
@@ -262,7 +262,10 @@
 
   function render(payload, sent) {
     const { state, invalid = {}, error, reference_error: referenceError } = payload;
-    if (sent?.type === 'repick') pickSeq = null;
+    if (sent?.type === 'repick' || sent?.type === 'cancel') pickSeq = null;
+    pickingActive = !!payload.picking_active;
+    if (payload.pick_tool) pickTool = payload.pick_tool;
+    if (!pickingActive) pickSeq = null;
     restrictEditing(!state.region || pickSeq !== null);
     if (sent && ['accept', 'dismiss'].includes(sent.type)) closeModal();
     for (const [key, draft] of drafts) {
@@ -274,6 +277,7 @@
     const draftError = [...drafts.values()].find(d => d.error)?.error;
     const issue = error || draftError || Object.values(invalid)[0] || state.error || referenceError || payload.generation_error;
     renderParams(state);
+    highlightPick(pickingActive ? pickTool : null);
     renderConfigs(payload);
     preview.render(state, issue, sent);
     if (bridge.confirming) confirmation(error, state.params);
@@ -311,10 +315,19 @@
     bridge.submit(draft.intent);
   }
 
-  function cancel() {
+  function cancelDraft() {
+    if (bridge.pending?.type === 'generate') return;
+    drafts.clear();
+    dirty.clear();
+    preview.closePopup();
+    if (bridge.pending) window.sketchup.cancel('{}');
+    else bridge.submit({ type: 'cancel' });
+  }
+
+  function closePanel() {
     if (bridge.pending?.type === 'generate') return;
     bridge.close();
-    window.sketchup.cancel('{}');
+    window.sketchup.close('{}');
   }
 
   for (const [key, input] of Object.entries(fields)) {
@@ -406,8 +419,9 @@
   closeModal();
   for (const btn of [get('cancelBtn'), get('closeBtn')]) {
     btn.onmousedown = event => event.preventDefault();
-    btn.onclick = cancel;
   }
+  get('cancelBtn').onclick = cancelDraft;
+  get('closeBtn').onclick = closePanel;
   // 保持数字框焦点到 click，统一收口，避免失焦回包抢先改写按钮扇数。
   generate.onmousedown = event => event.preventDefault();
   generate.onclick = () => {
@@ -433,12 +447,29 @@
     },
     picking(method, seq) {
       if (bridge.pending?.type !== 'repick' || seq <= bridge.current.seq) return;
-      pickSeq = seq;
-      highlightPick(method);
-      restrictEditing(true);
-      generate.disabled = true;
-      preview.closePopup();
+      window.SuDoor.picking_state(true, method, seq);
       if (bridge.current.state.region) message('请在模型中拾取，Esc 取消', false);
+    },
+    picking_state(active, method, seq) {
+      pickingActive = !!active;
+      if (method) pickTool = method;
+      if (pickingActive) {
+        if (seq != null) pickSeq = seq;
+        highlightPick(pickTool);
+        restrictEditing(true);
+        generate.disabled = true;
+        preview.closePopup();
+      } else {
+        pickSeq = null;
+        highlightPick(null);
+        const state = bridge.current?.state;
+        if (state) {
+          restrictEditing(!state.region);
+          const issue = bridge.current.error || state.error || bridge.current.reference_error;
+          const blocked = bridge.confirming || Object.keys(bridge.current.invalid || {}).length > 0;
+          generate.disabled = blocked || !state.layout || bridge.generating || !!issue;
+        }
+      }
     }
   };
   if (window.sketchup) window.sketchup.dialog_ready('{}');

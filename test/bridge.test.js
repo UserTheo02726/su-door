@@ -233,6 +233,7 @@ function dialog({ empty = false } = {}) {
   dom.popWidthInput.parentElement = dom.popHeightInput.parentElement = new Element('div');
   const window = { innerWidth: 1120, sketchup: {
     dialog_ready: () => calls.push('ready'), cancel: () => calls.push('cancel'),
+    close: () => calls.push('close'),
     switch_pick: json => calls.push(JSON.parse(json)), cancel_pick: () => calls.push('cancel_pick'),
     dispatch: json => sent.push(JSON.parse(json).intent)
   } };
@@ -402,7 +403,39 @@ test('三种拾取、文本撤销优先、面板历史和直接退出', () => {
     { type: 'undo' }, { type: 'redo' }
   ]);
   dom.closeBtn.click();
-  assert.deepEqual(calls, ['ready', 'cancel']);
+  assert.deepEqual(calls, ['ready', 'close']);
+});
+
+test('底栏取消丢弃草稿不关闭窗口，顶栏关闭按钮发送 close', () => {
+  const { dom, sent, calls } = dialog();
+  dom.cancelBtn.click();
+  assert.deepEqual(sent, [{ type: 'cancel' }]);
+  assert.deepEqual(calls, ['ready']);
+  dom.closeBtn.click();
+  assert.deepEqual(calls, ['ready', 'close']);
+
+  const active = dialog({ empty: true });
+  active.window.SuDoor.picking('face', 1);
+  active.dom.cancelBtn.click();
+  assert.deepEqual(active.calls, ['ready', 'cancel']);
+});
+
+test('三枚拾取按钮仅在某方式处于 picking_active 时高亮', () => {
+  const { dom, reply, window } = dialog();
+  for (const btn of [dom.pickFaceBtn, dom.pickDiagBtn, dom.pick3PtBtn]) {
+    assert.equal(btn.getAttribute('aria-pressed'), 'false');
+    assert.equal(btn.className, '');
+  }
+  dom.pickDiagBtn.click();
+  reply({ picking_active: true, pick_tool: 'diag' });
+  assert.equal(dom.pickFaceBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(dom.pickDiagBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(dom.pick3PtBtn.getAttribute('aria-pressed'), 'false');
+  window.SuDoor.picking_state(false, 'diag', 2);
+  for (const btn of [dom.pickFaceBtn, dom.pickDiagBtn, dom.pick3PtBtn]) {
+    assert.equal(btn.getAttribute('aria-pressed'), 'false');
+    assert.equal(btn.className, '');
+  }
 });
 
 

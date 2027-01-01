@@ -22,13 +22,15 @@ module SuDoor
     COLOR_BASE = Sketchup::Color.new(232, 112, 34)
     COLOR_GUIDE = Sketchup::Color.new(90, 90, 90)
 
-    def initialize(mode, on_complete: nil, on_cancel: nil, on_mode: nil)
+    def initialize(mode, on_complete: nil, on_cancel: nil, on_mode: nil, on_activate: nil, on_deactivate: nil)
       @mode = mode.to_sym
       raise ArgumentError, "不支持的拾取方式：#{mode}" unless MODE_LABELS.key?(@mode)
 
       @on_complete = on_complete
       @on_cancel = on_cancel
       @on_mode = on_mode
+      @on_activate = on_activate
+      @on_deactivate = on_deactivate
       reset_state
     end
 
@@ -39,15 +41,16 @@ module SuDoor
       reset_state
       update_prompt
       Sketchup.active_model.active_view.invalidate
+      @on_activate&.call(self)
     end
 
-    def deactivate(view)
-      unless @finished
-        @finished = true
-        @on_cancel&.call
-      end
+    def deactivate(_view)
+      # 仅通知激活态变化，不在这里切工具或重绘，避免外部切工具时重入。
+      return if @finished
+
+      @finished = true
       clear_hover
-      view.invalidate if view
+      @on_deactivate&.call(self)
     end
 
     def onKeyDown(key, _repeat, _flags, view)
@@ -297,8 +300,7 @@ module SuDoor
 
       @finished = true
       clear_hover
-      model = Sketchup.active_model
-      model.select_tool(nil)
+      schedule_select_default
       callback = @on_complete || method(:default_complete)
       callback.call(region)
     rescue StandardError => e
@@ -313,11 +315,28 @@ module SuDoor
     def cancel_tool
       @finished = true
       clear_hover
-      @model.select_tool(nil) if @model.valid? && @model.tools.active_tool.equal?(self)
+      schedule_select_default
       Sketchup.set_status_text('su-door：已取消拾取')
       @on_cancel&.call
     rescue StandardError => e
       warn "[su-door] 取消拾取失败：#{e.message}"
+    end
+
+    def schedule_select_default
+      model = @model || Sketchup.active_model
+      run = proc do
+        next unless model && model.valid? && Sketchup.active_model == model
+        if model.respond_to?(:tools) && model.tools && model.tools.active_tool &&
+           !model.tools.active_tool.equal?(self)
+          next
+        end
+        model.select_tool(nil)
+      end
+      if defined?(UI) && UI.respond_to?(:start_timer)
+        UI.start_timer(0.0, false) { run.call }
+      else
+        run.call
+      end
     end
 
     def update_prompt
