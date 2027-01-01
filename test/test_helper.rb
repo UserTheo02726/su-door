@@ -50,14 +50,34 @@ module SuDoorTest
     text
   end
 
-  # ---- 几何测试辅助 ----
-  # 测试同样不依赖 Array#sum（见 su_door/version.rb 的说明）。
-  def self.total(values)
-    values.inject(0.0) { |acc, value| acc + value.to_f }
+  def self.region(width = 900.0, height = 720.0)
+    {
+      'mode' => 'two_points', 'origin_mm' => [0.0, 0.0, 0.0],
+      'u' => [1.0, 0.0, 0.0], 'v' => [0.0, 0.0, 1.0], 'n' => [0.0, -1.0, 0.0],
+      'width_mm' => width, 'height_mm' => height, 'reference_ids' => []
+    }
   end
 
-  def self.total_by(items)
-    items.inject(0.0) { |acc, item| acc + yield(item).to_f }
+  def self.set(session, field, value)
+    session.apply('type' => 'set', 'field' => field, 'value' => value)
+  end
+
+  def self.build(session, builder: SuDoor::Builder)
+    reference = SuDoor::Reference.new(Sketchup.active_model, session.state['region'])
+    builder.build(session, reference)
+  ensure
+    reference&.close
+  end
+
+  # 只替换本用例的写入器副本，明确在第二扇已建模后注入故障。
+  def self.failing_builder
+    builder = SuDoor::Builder.dup
+    builder.define_singleton_method(:write_attributes) do |group, door, batch|
+      raise '第二扇写入失败' if door['label'] == '1-2'
+
+      SuDoor::Builder.write_attributes(group, door, batch)
+    end
+    builder
   end
 
   def self.mm_point(x_mm, y_mm, z_mm)
@@ -79,16 +99,6 @@ module SuDoorTest
   def self.p_close?(a, b, delta_mm = 0.01)
     d = Math.sqrt((a.x - b.x)**2 + (a.y - b.y)**2 + (a.z - b.z)**2) * 25.4
     d <= delta_mm
-  end
-
-  def self.layout_space(width = 764.0, height = 1084.0, depth: 580.0)
-    {
-      width_mm: width,
-      height_mm: height,
-      depth_forward_mm: depth,
-      depth_reverse_mm: nil,
-      cabinet_name: '测试柜'
-    }
   end
 
   # 在临时操作中构造几何体，测试结束后整体撤销，避免污染模型。
@@ -115,47 +125,28 @@ module SuDoorTest
       idx ? used[idx] = true : false
     end
   end
+end
 
-  # 构造竖直矩形区域：位于 XZ 平面（y=0），x∈[0,width]、z∈[0,height]，n=-Y，u=+X，v=+Z。
-  def self.frame_space(width = 764.0, height = 1084.0, depth_forward_mm: nil, depth_reverse_mm: nil)
-    space = SuDoor::PickGeometry.two_points(
-      mm_point(0, 0, 0), mm_point(width, 0, height), view_direction: vec(0, 1, 0)
-    )
-    space[:depth_forward_mm] = depth_forward_mm
-    space[:depth_reverse_mm] = depth_reverse_mm
-    space
+T = SuDoorTest unless defined?(T)
+
+# 内存存储，避免测试触碰用户真实的 SketchUp 首选项（注册表）。
+class SuDoorMemoryStore
+  def initialize
+    @data = {}
   end
 
-  # 构造一个水平矩形区域（XY 平面，n=+Z），可指定原点用于远离模板几何体。
-  def self.xy_space(width = 764.0, height = 1084.0, origin: nil)
-    {
-      ok: true,
-      mode: :two_points,
-      origin: origin || Geom::Point3d.new(0, 0, 0),
-      u: Geom::Vector3d.new(1, 0, 0),
-      v: Geom::Vector3d.new(0, 1, 0),
-      n: Geom::Vector3d.new(0, 0, 1),
-      width_mm: width.to_f,
-      height_mm: height.to_f,
-      depth_forward_mm: nil,
-      depth_reverse_mm: nil
-    }
+  def read(section, key, default)
+    bucket = @data[section]
+    return default unless bucket && bucket.key?(key)
+
+    bucket[key]
   end
 
-  # 在给定局部坐标系中创建长方体实体子组。
-  def self.add_cuboid(entities, x0, y0, z0, x1, y1, z1)
-    group = entities.add_group
-    face = group.entities.add_face(rect_points(x0, y0, x1, y1, z0))
-    face.reverse! if face.normal.z.negative?
-    face.pushpull((z1 - z0) / 25.4)
-    group
+  def write(section, key, value)
+    (@data[section] ||= {})[key] = value
   end
 
-  def self.overlay_params(space = layout_space, cols: 3, rows: 2, blank_top: 0.0, blank_bottom: 0.0)
-    params = SuDoor::Params.build(
-      space,
-      prefs: { 'cols' => cols, 'rows' => rows, 'blank_top' => blank_top, 'blank_bottom' => blank_bottom }
-    )
-    params
+  def corrupt(section, key, text)
+    (@data[section] ||= {})[key] = text
   end
 end

@@ -16,10 +16,6 @@ module SuDoor
     inch.to_f * MM_PER_INCH
   end
 
-  def self.round_mm(value, digits = 2)
-    value.to_f.round(digits)
-  end
-
   # 不使用 Array#sum：部分第三方 SketchUp 插件会以有缺陷的实现覆盖它（空数组或带块调用返回 nil），
   # 这里用 inject 保证在任何插件环境下结果稳定。
   def self.total(values)

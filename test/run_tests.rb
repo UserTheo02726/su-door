@@ -10,18 +10,11 @@ def write_result(path, text)
 end
 
 begin
-  require File.join(root, 'su_door', 'version')
-  require File.join(root, 'su_door', 'params')
-  require File.join(root, 'su_door', 'pick_geometry')
-  require File.join(root, 'su_door', 'layout')
-  require File.join(root, 'su_door', 'space')
-  require File.join(root, 'su_door', 'config_store')
-  require File.join(root, 'su_door', 'builder')
-
+  require File.join(root, 'su_door', 'main')
   Dir[File.join(__dir__, '*_test.rb')].sort.each { |file| require file }
 
   failed = SuDoorTest.failed.size
-  summary = SuDoorTest.report
+  summary = "SketchUp #{Sketchup.version} / Ruby #{RUBY_VERSION}\n#{SuDoorTest.report}"
   write_result(out_path, "#{summary}\nRESULT: #{failed.zero? ? 'PASS' : 'FAIL'}\n")
 rescue Exception => e # rubocop:disable Lint/RescueException
   write_result(out_path, "RUNNER ERROR: #{e.class}: #{e.message}\n#{(e.backtrace || []).first(12)&.join("\n")}\nRESULT: ERROR\n")

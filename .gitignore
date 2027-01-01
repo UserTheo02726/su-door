@@ -35,3 +35,7 @@ pkg/
 !.env.example
 *.local
 secrets/
+
+# 插件运行期本地配置
+su_door/configs.json
+su_door/configs.json.tmp

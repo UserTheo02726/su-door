@@ -1,1116 +1,477 @@
 (function () {
   'use strict';
 
-  var OPENING_ORDER = ['left', 'right', 'up', 'down'];
-  var OPENING_META = {
-    left: { label: '左开', arrow: '←' },
-    right: { label: '右开', arrow: '→' },
-    up: { label: '上开', arrow: '↑' },
-    down: { label: '下开', arrow: '↓' }
+  const get = id => document.getElementById(id);
+  const { fmtDim: display, show, button } = DoorCanvas;
+  const bridge = new DoorBridge(json => window.sketchup.dispatch(json), render);
+  const preview = new DoorCanvas.Preview(intent => bridge.submit(intent), setInput, optimize);
+  const fields = {
+    cols: get('colsInput'), rows: get('rowsInput'),
+    blank_top: get('topClearanceInput'), blank_bottom: get('bottomClearanceInput'),
+    door_thickness: get('thicknessInput'), offset: get('offsetInput'),
+    'extension.top': get('extTop'), 'extension.left': get('extLeft'),
+    'extension.right': get('extRight'), 'extension.bottom': get('extBottom'),
+    'gap.top': get('gapTop'), 'gap.left': get('gapLeft'),
+    'gap.right': get('gapRight'), 'gap.bottom': get('gapBottom'),
+    inner_gap: get('innerGapInput'), horizontal_gap: get('hGapInput'), vertical_gap: get('vGapInput')
   };
-  var DIRS = ['top', 'right', 'bottom', 'left'];
-  var DIR_GROUPS = ['extension', 'gap', 'edge_band_door', 'edge_band_board'];
-  var STATIC_NUMBER_IDS = [
-    'blank_top', 'blank_bottom', 'inset_depth', 'door_thickness',
-    'depth', 'divider_thickness', 'divider_depth',
-    'extension_top', 'extension_right', 'extension_bottom', 'extension_left',
-    'gap_top', 'gap_right', 'gap_bottom', 'gap_left',
-    'edge_band_door_top', 'edge_band_door_right', 'edge_band_door_bottom', 'edge_band_door_left',
-    'edge_band_board_top', 'edge_band_board_right', 'edge_band_board_bottom', 'edge_band_board_left'
-  ];
-  var CHANGE_RECOMPUTE_IDS = STATIC_NUMBER_IDS.concat(['cols', 'rows', 'cabinet_name']);
+  const picks = { face: get('pickFaceBtn'), diag: get('pickDiagBtn'), '3pt': get('pick3PtBtn') };
+  const links = { extension_linked: get('extLinkedCheck'), gap_linked: get('gapLinkedCheck') };
+  const sides = { top: '上', bottom: '下', left: '左', right: '右' };
+  const drafts = new Map();
+  const dirty = new Set();
+  const backdrop = get('modalBackdrop');
+  const generate = get('generateBtn');
+  const presets = get('presetSelect');
+  let configValue = '';
+  let noticeTimer;
+  let pickSeq = null;
+  let pickingActive = false;
+  let pickTool = 'face';
+  generate.disabled = true;
 
-  var state = null;
-  var planBounds = null;
-  var currentView = 'doors';
-  var selectedConfig = '';
-  var requestSeq = 0;
-  var lastAppliedSeq = 0;
-  var pendingConfirmSeq = null;
-  var localNotice = null;
-  var fitQueued = false;
-
-  // ---------------- 基础工具 ----------------
-
-  function $(id) {
-    return document.getElementById(id);
-  }
-
-  function escapeHtml(value) {
-    return String(value === null || value === undefined ? '' : value)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
-  function formatMm(value, digits) {
-    var d = digits === undefined ? 1 : digits;
-    var n = Number(value);
-    if (!isFinite(n)) return '—';
-    var s = n.toFixed(d);
-    if (s.indexOf('.') >= 0) {
-      s = s.replace(/0+$/, '').replace(/\.$/, '');
-    }
-    if (s === '-0' || s === '') s = '0';
-    return s;
-  }
-
-  function formatInput(value) {
-    var n = Number(value);
-    if (!isFinite(n)) return '';
-    return String(Number(n.toFixed(2)));
-  }
-
-  function sumValues(values) {
-    var total = 0;
-    (values || []).forEach(function (v) {
-      var n = Number(v);
-      if (isFinite(n)) total += n;
-    });
-    return total;
-  }
-
-  function uniqueRounded(values, digits) {
-    var seen = {};
-    var out = [];
-    (values || []).forEach(function (v) {
-      var n = Number(v);
-      if (!isFinite(n)) return;
-      var key = n.toFixed(digits);
-      if (!Object.prototype.hasOwnProperty.call(seen, key)) {
-        seen[key] = true;
-        out.push(Number(key));
-      }
-    });
-    return out;
-  }
-
-  function clampInt(value, min, max) {
-    var n = parseInt(value, 10);
-    if (!isFinite(n)) n = min;
-    return Math.min(max, Math.max(min, n));
-  }
-
-  function setValue(id, value) {
-    var el = $(id);
-    if (el) el.value = value === null || value === undefined ? '' : String(value);
-  }
-
-  function setNumberValue(id, value) {
-    var el = $(id);
-    if (el) el.value = formatInput(value);
-  }
-
-  function readNum(id) {
-    var el = $(id);
-    if (!el) return '';
-    var raw = String(el.value).trim();
-    if (raw === '') return '';
-    var n = Number(raw);
-    return isFinite(n) ? n : '';
-  }
-
-  function readInt(id, fallback) {
-    var el = $(id);
-    if (!el) return fallback;
-    var raw = String(el.value).trim();
-    if (raw === '') return fallback;
-    var n = parseInt(raw, 10);
-    return isFinite(n) ? n : fallback;
-  }
-
-  // ---------------- 与 SketchUp 的 JSON 桥接 ----------------
-
-  function bridgeAvailable() {
-    return typeof window.sketchup !== 'undefined' && window.sketchup !== null;
-  }
-
-  function invokeRuby(action, payload) {
-    if (!bridgeAvailable()) {
-      throw new Error('未检测到 SketchUp 回调接口');
-    }
-    requestSeq += 1;
-    var body = { seq: requestSeq };
-    if (payload) {
-      Object.keys(payload).forEach(function (key) {
-        body[key] = payload[key];
-      });
-    }
-    window.sketchup[action](JSON.stringify(body));
-    return requestSeq;
-  }
-
-  function setLocalNotice(text, kind) {
-    localNotice = { text: String(text || ''), kind: kind || 'info' };
-    if (state) {
-      renderMessages();
-      updateConfirmButton();
-    } else {
-      showBootError(localNotice.text);
-    }
-  }
-
-  function callRuby(action, payload) {
-    try {
-      return invokeRuby(action, payload);
-    } catch (err) {
-      pendingConfirmSeq = null;
-      setLocalNotice('与 SketchUp 通信失败：' + err.message, 'error');
-      return null;
-    }
-  }
-
-  // ---------------- 状态应用与表单读写 ----------------
-
-  function applyState(payload) {
-    if (!payload || !payload.params || !payload.space || !payload.layout) return;
-    if (payload.seq !== null && payload.seq !== undefined) {
-      if (pendingConfirmSeq !== null && payload.seq >= pendingConfirmSeq) {
-        pendingConfirmSeq = null;
-      }
-      if (payload.seq < lastAppliedSeq) return;
-      lastAppliedSeq = payload.seq;
-    }
-
-    state = {
-      space: payload.space,
-      params: payload.params,
-      layout: payload.layout,
-      configs: payload.configs || [],
-      app: payload.app || {}
+  // 仅解析数字、括号和四则运算。未编辑字段始终保留宿主原始精度。
+  function calculate(text) {
+    const source = text.replace(/^≈/, '').replace(/−/g, '-').replace(/×/g, '*').replace(/÷/g, '/');
+    let pos = 0;
+    const peek = () => {
+      while (pos < source.length && /\s/.test(source[pos])) pos++;
+      return source[pos];
     };
-
-    if (payload.config_selected) {
-      selectedConfig = payload.config_selected;
-      var nameInput = $('config-name');
-      if (nameInput) nameInput.value = payload.config_selected;
-    }
-
-    localNotice = payload.notice
-      ? { text: String(payload.notice), kind: payload.notice_kind || 'info' }
-      : null;
-
-    renderAll();
-  }
-
-  function onBridgeError(payload) {
-    payload = payload || {};
-    if (pendingConfirmSeq !== null && payload.seq === pendingConfirmSeq) {
-      pendingConfirmSeq = null;
-    }
-    var message = payload.message ? String(payload.message) : '操作失败';
-    if (!state) {
-      showBootError(message);
-      return;
-    }
-    setLocalNotice(message, 'error');
-  }
-
-  function fillForm(p) {
-    setValue('cabinet_name', p.cabinet_name || '');
-    setValue('cols', p.cols);
-    setValue('rows', p.rows);
-    STATIC_NUMBER_IDS.forEach(function (id) {
-      if (id.indexOf('extension_') === 0 || id.indexOf('gap_') === 0 ||
-          id.indexOf('edge_band_door_') === 0 || id.indexOf('edge_band_board_') === 0) {
-        return;
+    function factor() {
+      const ch = peek();
+      if (ch === '+' || ch === '-') {
+        pos++;
+        return (ch === '-' ? -1 : 1) * factor();
       }
-      setNumberValue(id, p[id]);
-    });
-
-    var mountOverlay = $('mount_overlay');
-    var mountInset = $('mount_inset');
-    if (mountOverlay && mountInset) {
-      mountOverlay.checked = p.mount === 'overlay';
-      mountInset.checked = p.mount === 'inset';
-    }
-
-    DIR_GROUPS.forEach(function (group) {
-      var obj = p[group] || {};
-      DIRS.forEach(function (dir) {
-        setNumberValue(group + '_' + dir, obj[dir]);
-      });
-    });
-
-    var smart = $('smart_depth');
-    if (smart) smart.checked = !!p.smart_depth;
-
-    updateDisabledStates();
-  }
-
-  function updateDisabledStates() {
-    var mountInset = $('mount_inset') && $('mount_inset').checked;
-    var insetDepth = $('inset_depth');
-    if (insetDepth) {
-      insetDepth.disabled = !mountInset;
-      insetDepth.title = mountInset ? '' : '仅内嵌安装时生效';
-    }
-    DIRS.forEach(function (dir) {
-      var ext = $('extension_' + dir);
-      if (ext) {
-        ext.disabled = !!mountInset;
-        ext.title = mountInset ? '内嵌安装不使用外盖延伸' : '';
+      if (ch === '(') {
+        pos++;
+        const value = sum();
+        if (peek() !== ')') return NaN;
+        pos++;
+        return value;
       }
-    });
-    var smart = $('smart_depth') && $('smart_depth').checked;
-    var dividerDepth = $('divider_depth');
-    if (dividerDepth) {
-      dividerDepth.disabled = !!smart;
-      dividerDepth.title = smart ? '智能深度开启时自动等于总深' : '';
+      const number = /^(?:\d+(?:\.\d*)?|\.\d+)/.exec(source.slice(pos));
+      if (!number) return NaN;
+      pos += number[0].length;
+      return Number(number[0]);
     }
-  }
-
-  function collectParams() {
-    var base = state.params;
-    var p = JSON.parse(JSON.stringify(base));
-
-    p.cabinet_name = String($('cabinet_name').value || '').trim().slice(0, 40);
-
-    var cols = clampInt(readInt('cols', 1), 1, 9);
-    var rows = clampInt(readInt('rows', 1), 1, 9);
-    if (cols !== base.cols) p.col_widths = [];
-    if (rows !== base.rows) p.row_heights = [];
-    p.cols = cols;
-    p.rows = rows;
-
-    p.blank_top = readNum('blank_top');
-    p.blank_bottom = readNum('blank_bottom');
-    p.inset_depth = readNum('inset_depth');
-    p.door_thickness = readNum('door_thickness');
-    p.depth = readNum('depth');
-    p.divider_thickness = readNum('divider_thickness');
-    p.divider_depth = readNum('divider_depth');
-    p.smart_depth = !!($('smart_depth') && $('smart_depth').checked);
-
-    var mount = document.querySelector('input[name="mount"]:checked');
-    p.mount = mount ? mount.value : 'overlay';
-
-    DIR_GROUPS.forEach(function (group) {
-      if (!p[group] || typeof p[group] !== 'object') p[group] = {};
-      DIRS.forEach(function (dir) {
-        p[group][dir] = readNum(group + '_' + dir);
-      });
-    });
-
-    // flip_normal / openings / divider_manual / shelf_manual 由对应操作直接修改 state.params 后带出。
-    return p;
-  }
-
-  function sendRecompute() {
-    if (!state) return;
-    callRuby('recompute', { params: collectParams() });
-  }
-
-  // ---------------- 渲染入口 ----------------
-
-  function renderAll() {
-    if (!state) return;
-    var versionTag = $('version-tag');
-    if (versionTag) {
-      var version = state.app && state.app.version ? state.app.version : '';
-      versionTag.textContent = version ? 'su-door v' + version : 'su-door';
+    function product() {
+      let value = factor();
+      while (peek() === '*' || peek() === '/') {
+        const op = source[pos++];
+        const right = factor();
+        value = op === '*' ? value * right : value / right;
+        if (!Number.isFinite(value)) return NaN;
+      }
+      return value;
     }
-    fillForm(state.params);
-    renderAreaChip();
-    renderPreviewSub();
-    renderPriorityBar();
-    renderPreview();
-    renderSizeEditors();
-    renderBoardControls();
-    renderSpaceSummary();
-    renderOrientation();
-    renderLayoutSummary();
-    renderConfigs();
-    renderMessages();
-    updateConfirmButton();
-    scheduleFit();
-  }
-
-  function renderAreaChip() {
-    var el = $('area-chip-text');
-    if (!el) return;
-    var sp = state.space;
-    var p = state.params;
-    el.textContent = formatMm(sp.width_mm) + ' × ' + formatMm(sp.height_mm) + ' mm · ' +
-      sp.mode_label + ' · ' + p.cols + '×' + p.rows;
-  }
-
-  function renderPreviewSub() {
-    var el = $('preview-sub');
-    if (!el) return;
-    el.textContent = currentView === 'doors'
-      ? '点击门板切换开门方向（← → ↑ ↓ 循环）；悬停可查看单扇尺寸'
-      : '立板与层板的实际分段；切换回「门板」可调整开门方向';
-  }
-
-  function renderPriorityBar() {
-    var bar = $('priority-bar');
-    if (!bar) return;
-    var lay = state.layout;
-    if (!lay.ok) {
-      bar.innerHTML = '<span class="priority-pill muted">参数待修正</span>' +
-        '<span class="priority-note">修正错误后自动预览排布与板件</span>';
-      return;
+    function sum() {
+      let value = product();
+      while (peek() === '+' || peek() === '-') {
+        const op = source[pos++];
+        value += (op === '+' ? 1 : -1) * product();
+      }
+      return value;
     }
-    var s = lay.summary || {};
-    var counts = s.counts || {};
-    var isShelf = s.priority === 'shelf';
-    var autoDiv = (s.auto_dividers || []).filter(Boolean).length;
-    var autoShelf = (s.auto_shelves || []).filter(Boolean).length;
-    var manualDiv = (state.params.divider_manual || []).filter(function (v, i) {
-      return v && !(s.auto_dividers || [])[i];
-    }).length;
-    var manualShelf = (state.params.shelf_manual || []).filter(function (v, i) {
-      return v && !(s.auto_shelves || [])[i];
-    }).length;
-
-    var notes = [];
-    if ((counts.dividers || 0) + (counts.shelves || 0) === 0) {
-      notes.push('未启用立板或层板');
-    } else {
-      if (autoDiv + autoShelf > 0) notes.push('自动识别：立板 ' + autoDiv + ' 处、层板 ' + autoShelf + ' 处');
-      if (manualDiv + manualShelf > 0) notes.push('手动附加：立板 ' + manualDiv + ' 处、层板 ' + manualShelf + ' 处');
-    }
-
-    var pill = isShelf
-      ? '层板优先：层板整宽，立板分段'
-      : '立板优先：立板整高，层板分段';
-    bar.innerHTML = '<span class="priority-pill ' + (isShelf ? 'shelf' : 'divider') + '">' +
-      escapeHtml(pill) + '</span>' +
-      (notes.length ? '<span class="priority-note">' + escapeHtml(notes.join('；')) + '</span>' : '');
+    if (source.length > 512) return null;
+    const result = sum();
+    return peek() === undefined && Number.isFinite(result) ? String(result) : null;
   }
 
-  // ---------------- 预览画布 ----------------
-
-  function computeBounds(sp, lay) {
-    var minX = 0;
-    var maxX = Number(sp.width_mm) || 0;
-    var minY = 0;
-    var maxY = Number(sp.height_mm) || 0;
-
-    (lay.doors || []).forEach(function (d) {
-      minX = Math.min(minX, d.x);
-      maxX = Math.max(maxX, d.x + d.w);
-      minY = Math.min(minY, d.y);
-      maxY = Math.max(maxY, d.y + d.h);
-    });
-    (lay.boards || []).forEach(function (b) {
-      minX = Math.min(minX, b.x);
-      maxX = Math.max(maxX, b.x + b.w);
-      minY = Math.min(minY, b.y);
-      maxY = Math.max(maxY, b.y + b.h);
-    });
-
-    var spanX = Math.max(maxX - minX, 1);
-    var spanY = Math.max(maxY - minY, 1);
-    var padX = Math.max(spanX * 0.018, 1.5);
-    var padY = Math.max(spanY * 0.018, 1.5);
-    return {
-      minX: minX - padX,
-      maxX: maxX + padX,
-      minY: minY - padY,
-      maxY: maxY + padY
+  function problem(error) {
+    const target = error.target || '';
+    const labels = {
+      inner_gap: '门间缝', col: '列宽', row: '行高', height: '高度', grid: '分格', door_thickness: '门厚',
+      offset: '进退量', vertical_gap: '竖缝', horizontal_gap: '横缝', cols: '列数', rows: '行数',
+      blank_top: '上留空', blank_bottom: '下留空', widths: '列宽', heights: '行高'
     };
+    const where = labels[target] || fields[target]?.getAttribute('aria-label') || target;
+    const index = error.index == null ? '' : '第 ' + (error.index + 1) + ' 项';
+    const delta = error.delta_mm ? '，相差 ' + display(Math.abs(error.delta_mm)) + ' mm' : '';
+    const ids = error.ids?.length ? '（' + error.ids.join('、') + '）' : '';
+    const messages = {
+      number: where + '请输入有效数字或四则算式',
+      integer: where + '须为正整数',
+      choice: '请选择有效的开向',
+      limit: '最多支持 ' + error.limit + ' 格',
+      positive: where + '须大于 0',
+      negative: where + '不能为负数',
+      blank: '上下留空之和须小于拾取高度',
+      space: where + index + ' 扣除留缝及定尺后须大于 0',
+      pair: '请选中同一行左右相邻的两扇门',
+      selection: '请重新选择有效门扇',
+      confirm_join: '横缝和竖缝不同，请选择要保留的缝宽。',
+      fixed: '外包两侧固定，无法修改此尺寸',
+      locked: where + index + ' 已锁定，请检查尺寸',
+      door: '请检查门扇 ' + target + ' 的尺寸和开向',
+      closure: where + ' 分格未闭合，请检查尺寸',
+      count: '生成数量已变化，请核对后再次点击生成',
+      shared: '当前正在编辑共享组件，请退出编辑层后重新拾取',
+      reference: '参考几何已变化，请重新拾取',
+      context: '模型或编辑层已变化，请返回原编辑层或重新拾取',
+      pending: '请先完成或取消当前操作',
+      invalid: '请先修正无效输入',
+      invalid_config: '配置数据无效，请检查所选配置',
+      stale: '布局已经更新，请核对后重试',
+      confirm_grid: '重排为 ' + error.count + ' 扇将重置以下门扇的手动设置',
+      confirm_save: '覆盖已有配置「' + target + '」？',
+      confirm_delete: '删除配置「' + target + '」？'
+    };
+    return (error.message || messages[error.code] || where + index + ' 操作失败，请核对输入') + ids + delta;
   }
 
-  function rectStyle(x, y, w, h) {
-    var b = planBounds;
-    var bw = b.maxX - b.minX;
-    var bh = b.maxY - b.minY;
-    var left = ((x - b.minX) / bw) * 100;
-    var top = ((b.maxY - (y + h)) / bh) * 100;
-    var width = (w / bw) * 100;
-    var height = (h / bh) * 100;
-    return 'left:' + left.toFixed(4) + '%;top:' + top.toFixed(4) + '%;width:' +
-      width.toFixed(4) + '%;height:' + height.toFixed(4) + '%';
+  function message(text, isError) {
+    const toast = get('toastBar');
+    clearTimeout(noticeTimer);
+    toast.classList.toggle('error', !!isError);
+    toast.style.color = isError ? '#b91c1c' : '';
+    toast.textContent = text;
+    show(toast, !!text);
+    if (text && !isError) noticeTimer = setTimeout(() => show(toast, false), 2200);
   }
 
-  function renderPreview() {
-    var canvas = $('plan-canvas');
-    if (!canvas) return;
-    var lay = state.layout;
-    if (!lay.ok) {
-      planBounds = null;
-      canvas.innerHTML = '';
+  function setInput(input, value, axis) {
+    const key = input.dataset.key;
+    const draft = drafts.get(key);
+    const text = draft?.text ?? DoorCanvas.dimension(value, axis);
+    if (input.value !== text) input.value = text;
+    input.setAttribute('aria-invalid', String(!!(draft?.error || bridge.current.invalid?.[key])));
+  }
+
+  function highlightPick(current) {
+    for (const [method, btn] of Object.entries(picks)) {
+      const active = method === current;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+  }
+
+  function renderParams({ params, region, layout }) {
+    get('colsDecBtn').disabled = params.cols <= 1;
+    get('rowsDecBtn').disabled = params.rows <= 1;
+    for (const [key, check] of Object.entries(links)) check.checked = params[key];
+    get('extLinkLabel').title = '联动从下次编辑延伸值时生效';
+    for (const [key, input] of Object.entries(fields)) {
+      const [name, side] = key.split('.');
+      const value = name === 'inner_gap' ? params.vertical_gap : side ? params[name][side] : params[name];
+      setInput(input, value);
+    }
+    const split = params.gap_split;
+    fields.inner_gap.style.display = split ? 'none' : '';
+    get('gapLegendRow').style.display = split ? 'none' : '';
+    get('splitGapBox').style.display = split ? 'grid' : 'none';
+    get('toggleSplitGapBtn').textContent = split ? '恢复共用' : '横竖缝分设';
+    const cover = layout?.bounds.cover;
+    get('coverSummary').style.display = cover ? '' : 'none';
+    if (!cover) return;
+    const signed = n => (n < 0 ? '−' : n > 0 ? '+' : '') + display(Math.abs(n));
+    get('coverSummaryText').textContent = '相对拾取面：' + (new Set(Object.values(cover)).size === 1 ?
+      '四边各 ' + signed(cover.left) : Object.keys(sides).map(k => sides[k] + ' ' + signed(cover[k])).join('　')) + ' mm';
+  }
+
+  function renderConfigs({ presets: builtins = [], configs = [], selected, preset }) {
+    const names = JSON.stringify([builtins, configs]);
+    if (names !== presets.dataset.names) {
+      presets.dataset.names = names;
+      presets.replaceChildren(new Option('选择配置', ''));
+      for (const [prefix, list, title] of [['p:', builtins, '内置配置'], ['c:', configs, '自定义配置']]) {
+        if (!list.length) continue;
+        const group = document.createElement('optgroup');
+        group.label = title;
+        for (const name of list) group.append(new Option(name, prefix + name));
+        presets.append(group);
+      }
+    }
+    if (selected !== undefined) configValue = selected ? (preset ? 'p:' : 'c:') + selected : '';
+    if (![...presets.options].some(option => option.value === configValue)) configValue = '';
+    presets.value = configValue;
+    get('morePresetBtn').disabled = !configs.length;
+  }
+
+  function closeModal() {
+    show(backdrop, false);
+    document.querySelector('.app').inert = false;
+  }
+
+  function dismiss() {
+    closeModal();
+    if (bridge.confirming) bridge.submit({ type: 'dismiss' });
+  }
+
+  function modal(title, body, actions) {
+    preview.closePopup();
+    get('modalTitle').textContent = title;
+    get('modalBody').replaceChildren(body);
+    const cancel = button('取消', dismiss);
+    const buttons = actions.map(([text, run]) => button(text, () => {
+      if (run() !== false && !bridge.confirming) closeModal();
+    }, 'btn btn-primary'));
+    get('modalFoot').replaceChildren(cancel, ...buttons);
+    document.querySelector('.app').inert = true;
+    show(backdrop, true, 'flex');
+    if (typeof body === 'string') cancel.focus();
+    else body.focus();
+  }
+
+  function confirmation(error, params) {
+    const accept = keep => bridge.submit({ type: 'accept', keep });
+    const join = error.code === 'confirm_join';
+    modal(join ? '恢复共用' : '请确认', problem(error), join ? [
+      ['保留横缝 ' + display(params.horizontal_gap) + ' mm', () => accept('horizontal_gap')],
+      ['保留竖缝 ' + display(params.vertical_gap) + ' mm', () => accept('vertical_gap')]
+    ] : [['确认', () => accept()]]);
+  }
+
+  function optimize(widths) {
+    const revision = bridge.current.state.revision;
+    modal('优化门宽', '从左至右的列宽（mm）为 ' + widths.map(w => display(w, true)).join('、') + '。保持总净宽和现有锁。', [
+      ['确认应用差宽', () => {
+        if (bridge.pending || bridge.current.state.revision !== revision) return message(problem({ code: 'stale' }), true);
+        bridge.submit({ type: 'set', field: 'widths', value: widths });
+      }]
+    ]);
+  }
+
+  function configPopup(save) {
+    const field = document.createElement(save ? 'input' : 'select');
+    field.setAttribute('aria-label', '配置名称');
+    if (save) {
+      field.placeholder = '请输入配置名称';
+      if (configValue.startsWith('c:')) field.value = configValue.slice(2);
+    } else {
+      for (const name of bridge.current.configs) field.append(new Option(name, name));
+      if (configValue.startsWith('c:')) field.value = configValue.slice(2);
+    }
+    modal(save ? '保存配置' : '删除自定义配置', field, [[save ? '保存' : '删除所选配置', () => {
+      const name = field.value.trim();
+      if (!name) { field.focus(); return false; }
+      bridge.submit({ type: save ? 'save_config' : 'delete_config', name });
+    }]]);
+    if (save) field.select();
+  }
+
+  function restrictEditing(restricted) {
+    get('canvasStage').inert = restricted;
+    for (const control of [...Object.values(fields), ...Object.values(links), get('colsDecBtn'), get('rowsDecBtn'),
+      get('colsIncBtn'), get('rowsIncBtn'), get('toggleSplitGapBtn'), get('contextBar'), get('undoBtn'),
+      get('redoBtn'), get('equalizeBtn'), get('savePresetBtn'), get('morePresetBtn'), presets]) {
+      control.inert = restricted;
+    }
+  }
+
+  function render(payload, sent) {
+    const { state, invalid = {}, error, reference_error: referenceError } = payload;
+    if (sent?.type === 'repick' || sent?.type === 'cancel') pickSeq = null;
+    pickingActive = !!payload.picking_active;
+    if (payload.pick_tool) pickTool = payload.pick_tool;
+    if (!pickingActive) pickSeq = null;
+    restrictEditing(!state.region || pickSeq !== null);
+    if (sent && ['accept', 'dismiss'].includes(sent.type)) closeModal();
+    for (const [key, draft] of drafts) {
+      if (sent && draft.intent === sent) {
+        if (bridge.confirming || (!invalid[key] && !error)) drafts.delete(key);
+        else draft.error = invalid[key] || error;
+      }
+    }
+    const draftError = [...drafts.values()].find(d => d.error)?.error;
+    const issue = error || draftError || Object.values(invalid)[0] || state.error || referenceError || payload.generation_error;
+    renderParams(state);
+    highlightPick(pickingActive ? pickTool : null);
+    renderConfigs(payload);
+    preview.render(state, issue, sent);
+    if (bridge.confirming) confirmation(error, state.params);
+    message(bridge.confirming ? '' : issue ? problem(issue) : payload.notice || '', issue);
+    const count = state.layout?.count ?? 0;
+    const total = document.createElement('strong');
+    total.textContent = String(count);
+    get('statsText').replaceChildren('已布置 ', total, ' 扇');
+    const blocked = bridge.confirming || !!draftError || Object.keys(invalid).length > 0;
+    get('undoBtn').disabled = blocked || !(state.can_undo ?? payload.can_undo);
+    get('redoBtn').disabled = blocked || !(state.can_redo ?? payload.can_redo);
+    get('savePresetBtn').disabled = blocked || !state.layout;
+    presets.disabled = blocked;
+    get('equalizeBtn').disabled = blocked || !state.layout;
+    for (const btn of Object.values(picks)) btn.disabled = blocked;
+    generate.disabled = blocked || !state.layout || pickSeq !== null || bridge.generating || !!referenceError || !!state.error;
+    generate.textContent = bridge.generating ? '生成中…' : '生成 ' + count + ' 扇';
+    generate.title = issue ? problem(issue) : state.region ? '整批写入当前模型' : '请先拾取矩形面';
+  }
+
+  function commit(input) {
+    if (!dirty.delete(input)) return;
+    const key = input.dataset.key;
+    const draft = drafts.get(key);
+    const value = calculate(draft.text);
+    const [axis, index] = key.split('.');
+    if (value === null) {
+      draft.error = { code: 'number', target: axis === 'col' || axis === 'row' ? axis : key,
+        index: axis === 'col' || axis === 'row' ? Number(index) : undefined };
+      render(bridge.current);
       return;
     }
+    draft.intent = axis === 'col' || axis === 'row' ?
+      { type: 'resize', axis, index: Number(index), value } : { type: 'set', field: key, value };
+    bridge.submit(draft.intent);
+  }
 
-    var sp = state.space;
-    var p = state.params;
-    planBounds = computeBounds(sp, lay);
+  function cancelDraft() {
+    if (bridge.pending?.type === 'generate') return;
+    drafts.clear();
+    dirty.clear();
+    preview.closePopup();
+    if (bridge.pending) window.sketchup.cancel('{}');
+    else bridge.submit({ type: 'cancel' });
+  }
 
-    var html = '';
-    var gridH = Math.max(0, sp.height_mm - p.blank_top - p.blank_bottom);
+  function closePanel() {
+    if (bridge.pending?.type === 'generate') return;
+    bridge.close();
+    window.sketchup.close('{}');
+  }
 
-    html += '<div class="zone zone-wall" style="' + rectStyle(0, 0, sp.width_mm, sp.height_mm) + '"></div>';
-    if (gridH > 0.001) {
-      html += '<div class="zone zone-grid' + (p.mount === 'inset' ? ' is-inset' : '') +
-        '" style="' + rectStyle(0, p.blank_bottom, sp.width_mm, gridH) + '"></div>';
-    }
-    if (p.blank_top > 0.001) {
-      html += '<div class="zone zone-blank zone-blank-top" style="' +
-        rectStyle(0, sp.height_mm - p.blank_top, sp.width_mm, p.blank_top) +
-        '"><span>上留空 ' + escapeHtml(formatMm(p.blank_top)) + ' mm</span></div>';
-    }
-    if (p.blank_bottom > 0.001) {
-      html += '<div class="zone zone-blank zone-blank-bottom" style="' +
-        rectStyle(0, 0, sp.width_mm, p.blank_bottom) +
-        '"><span>下留空 ' + escapeHtml(formatMm(p.blank_bottom)) + ' mm</span></div>';
-    }
-
-    if (currentView === 'doors') {
-      var compact = p.cols >= 6 || p.rows >= 6;
-      var tiny = p.cols >= 8 || p.rows >= 8;
-      (lay.doors || []).forEach(function (d) {
-        var meta = OPENING_META[d.opening] || OPENING_META.left;
-        var cls = 'door-chip' + (compact ? ' compact' : '') + (tiny ? ' tiny' : '');
-        var title = '门板 ' + (d.row + 1) + '-' + (d.col + 1) + ' · ' + meta.label + ' · ' +
-          formatMm(d.w) + ' × ' + formatMm(d.h) + ' × ' + formatMm(d.thickness) +
-          ' mm（点击切换开门方向）';
-        html += '<button type="button" class="' + cls + '" style="' +
-          rectStyle(d.x, d.y, d.w, d.h) + '" data-row="' + d.row + '" data-col="' + d.col +
-          '" title="' + escapeHtml(title) + '" aria-label="' + escapeHtml(title) + '">';
-        if (!compact) {
-          html += '<span class="door-index">' + (d.row + 1) + '-' + (d.col + 1) + '</span>';
-        }
-        html += '<span class="door-arrow" aria-hidden="true">' + meta.arrow + '</span>';
-        if (!compact) {
-          html += '<span class="door-size">' + escapeHtml(formatMm(d.w)) + ' × ' +
-            escapeHtml(formatMm(d.h)) + '</span>';
-        }
-        html += '</button>';
-      });
-    } else {
-      var boards = lay.boards || [];
-      if (!boards.length) {
-        html += '<div class="empty-boards">当前没有立板或层板<br><span>可在下方勾选分界位置手动添加</span></div>';
-      } else {
-        var segTotals = {};
-        boards.forEach(function (b) {
-          var key = b.kind + ':' + b.index;
-          segTotals[key] = (segTotals[key] || 0) + 1;
-        });
-        boards.forEach(function (b) {
-          var kindName = b.kind === 'divider' ? '立板' : '层板';
-          var total = segTotals[b.kind + ':' + b.index] || 1;
-          var label = kindName + ' ' + (b.index + 1);
-          var title = kindName + ' ' + (b.index + 1) +
-            (total > 1 ? ' · 第 ' + (b.segment + 1) + ' 段（共 ' + total + ' 段）' : '') +
-            ' · ' + formatMm(b.w) + ' × ' + formatMm(b.h) + ' × ' + formatMm(b.thickness) +
-            ' mm · 深 ' + formatMm(b.depth) + ' mm';
-          var canLabel = b.kind === 'divider'
-            ? (b.w >= 12 && b.h >= 90)
-            : (b.h >= 12 && b.w >= 95);
-          var cls = 'board-chip ' + b.kind + (canLabel ? '' : ' label-hidden');
-          html += '<div class="' + cls + '" style="' + rectStyle(b.x, b.y, b.w, b.h) +
-            '" title="' + escapeHtml(title) + '">';
-          if (canLabel) {
-            var text = (b.kind === 'shelf' && total > 1)
-              ? label + ' · 段' + (b.segment + 1)
-              : label;
-            html += '<span class="board-label">' + escapeHtml(text) + '</span>';
-          }
-          html += '</div>';
-        });
+  for (const [key, input] of Object.entries(fields)) {
+    input.dataset.key = key;
+    input.inputMode = 'decimal';
+  }
+  const numeric = input => input.matches('input[data-key]');
+  document.addEventListener('mousedown', event => {
+    const input = event.target;
+    if (event.button !== 0 || !numeric(input) || document.activeElement === input) return;
+    event.preventDefault();
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  });
+  document.addEventListener('input', ({ target }) => {
+    if (!numeric(target) || target.readOnly) return;
+    dirty.add(target);
+    drafts.set(target.dataset.key, { text: target.value });
+  });
+  document.addEventListener('focusout', event => commit(event.target));
+  document.addEventListener('change', event => {
+    if (numeric(event.target)) commit(event.target);
+  });
+  document.addEventListener('keydown', event => {
+    const input = event.target;
+    if (event.isComposing) return;
+    if (event.key === 'Enter' && (numeric(input) || input === generate)) {
+      event.preventDefault();
+      if (numeric(input)) {
+        commit(input);
+        input.blur();
       }
-    }
-
-    canvas.innerHTML = html;
-    // 先同步适配一次，避免首帧或后台标签页 rAF 节流导致预览画布长时间为零尺寸；
-    // scheduleFit 仍保留，用于窗口缩放与舞台尺寸变化后的二次校正。
-    fitPlan();
-    scheduleFit();
-  }
-
-  function scheduleFit() {
-    if (fitQueued) return;
-    fitQueued = true;
-    window.requestAnimationFrame(function () {
-      fitQueued = false;
-      fitPlan();
-    });
-  }
-
-  function fitPlan() {
-    var stage = $('plan-stage');
-    var canvas = $('plan-canvas');
-    if (!stage || !canvas || !planBounds) return;
-    var availW = stage.clientWidth - 28;
-    var availH = stage.clientHeight - 24;
-    if (availW <= 20 || availH <= 20) return;
-    var ratio = (planBounds.maxX - planBounds.minX) / (planBounds.maxY - planBounds.minY);
-    if (!isFinite(ratio) || ratio <= 0) return;
-    var w = availW;
-    var h = w / ratio;
-    if (h > availH) {
-      h = availH;
-      w = h * ratio;
-    }
-    canvas.style.width = Math.max(60, Math.round(w)) + 'px';
-    canvas.style.height = Math.max(60, Math.round(h)) + 'px';
-  }
-
-  // ---------------- 列宽 / 行高编辑 ----------------
-
-  function renderSizeEditors() {
-    var p = state.params;
-    renderSizeRow('col-size-row', 'col', '列宽', '列', p.col_widths || [], p.cols <= 1,
-      p.cols <= 1 ? '单列自动占满画板宽度' : '修改后其余列按原比例分配剩余宽度');
-    renderSizeRow('row-size-row', 'row', '行高', '行', p.row_heights || [], p.rows <= 1,
-      p.rows <= 1 ? '单行自动占满扣除上下留空后的高度' : '修改后其余行按原比例分配剩余高度');
-  }
-
-  function renderSizeRow(containerId, kind, title, prefix, values, disabled, tooltip) {
-    var container = $(containerId);
-    if (!container) return;
-    var html = '<div class="editor-label"><span class="editor-title">' + escapeHtml(title) +
-      '</span><span class="editor-sum">合计 ' + escapeHtml(formatMm(sumValues(values))) +
-      ' mm</span></div><div class="size-fields">';
-    values.forEach(function (value, index) {
-      html += '<label class="size-field" title="' + escapeHtml(tooltip) + '"><span>' +
-        escapeHtml(prefix + (index + 1)) +
-        '</span><span class="size-input-wrap"><input type="number" class="size-input" data-kind="' +
-        kind + '" data-index="' + index + '" min="1" step="any" inputmode="decimal" value="' +
-        escapeHtml(formatInput(value)) + '"' + (disabled ? ' disabled' : '') +
-        '><em>mm</em></span></label>';
-    });
-    html += '</div>';
-    container.innerHTML = html;
-  }
-
-  // ---------------- 板件手动勾选 ----------------
-
-  function renderBoardControls() {
-    var container = $('board-controls');
-    if (!container) return;
-    var p = state.params;
-    var s = state.layout.summary || {};
-    var autoDiv = s.auto_dividers || [];
-    var autoShelf = s.auto_shelves || [];
-    var manualDiv = p.divider_manual || [];
-    var manualShelf = p.shelf_manual || [];
-    var cols = p.cols;
-    var rows = p.rows;
-    var html = '';
-
-    html += '<div class="board-group"><div class="board-group-title">立板 <span class="muted">' +
-      (cols > 1 ? (cols - 1) + ' 处分界' : '') + '</span></div><div class="board-toggles">';
-    if (cols <= 1) {
-      html += '<span class="muted">单列，无立板分界</span>';
-    } else {
-      for (var i = 0; i < cols - 1; i += 1) {
-        var dAuto = !!autoDiv[i];
-        var dChecked = dAuto || !!manualDiv[i];
-        var dTitle = dAuto
-          ? '第 ' + (i + 1) + ' 列与第 ' + (i + 2) + ' 列之间：相邻门板向该侧开启，自动生成立板（不可取消）'
-          : '第 ' + (i + 1) + ' 列与第 ' + (i + 2) + ' 列之间：手动勾选额外立板';
-        html += '<label class="toggle-chip' + (dChecked ? ' is-checked' : '') +
-          (dAuto ? ' is-auto' : '') + '" title="' + escapeHtml(dTitle) + '">' +
-          '<input type="checkbox" class="board-toggle" data-kind="divider" data-index="' + i + '"' +
-          (dChecked ? ' checked' : '') + (dAuto ? ' disabled' : '') + '><span>' +
-          (i + 1) + '|' + (i + 2) + '</span>' + (dAuto ? '<em>自动</em>' : '') + '</label>';
-      }
-    }
-    html += '</div></div>';
-
-    html += '<div class="board-group"><div class="board-group-title">层板 <span class="muted">' +
-      (rows > 1 ? (rows - 1) + ' 处分界' : '') + '</span></div><div class="board-toggles">';
-    if (rows <= 1) {
-      html += '<span class="muted">单行，无层板分界</span>';
-    } else {
-      for (var j = 0; j < rows - 1; j += 1) {
-        var sAuto = !!autoShelf[j];
-        var sChecked = sAuto || !!manualShelf[j];
-        var sTitle = sAuto
-          ? '第 ' + (j + 1) + ' 行与第 ' + (j + 2) + ' 行之间：相邻门板向该侧开启，自动生成层板（不可取消）'
-          : '第 ' + (j + 1) + ' 行与第 ' + (j + 2) + ' 行之间：手动勾选额外层板';
-        html += '<label class="toggle-chip' + (sChecked ? ' is-checked' : '') +
-          (sAuto ? ' is-auto' : '') + '" title="' + escapeHtml(sTitle) + '">' +
-          '<input type="checkbox" class="board-toggle" data-kind="shelf" data-index="' + j + '"' +
-          (sChecked ? ' checked' : '') + (sAuto ? ' disabled' : '') + '><span>' +
-          (j + 1) + '|' + (j + 2) + '</span>' + (sAuto ? '<em>自动</em>' : '') + '</label>';
-      }
-    }
-    html += '</div></div>';
-    html += '<p class="board-hint">「自动」由相邻门板开启方向触发，不可取消；其余分界可手动勾选为额外立板 / 层板。</p>';
-    container.innerHTML = html;
-  }
-
-  // ---------------- 右侧摘要 ----------------
-
-  function renderSpaceSummary() {
-    var box = $('space-summary');
-    if (!box) return;
-    var sp = state.space;
-    var p = state.params;
-    var forward = sp.depth_forward_mm
-      ? formatMm(sp.depth_forward_mm) + ' mm'
-      : '未探测（按 550）';
-    var reverse = sp.depth_reverse_mm
-      ? formatMm(sp.depth_reverse_mm) + ' mm'
-      : '未探测（按 550）';
-    var rows = [
-      ['画板尺寸', formatMm(sp.width_mm) + ' × ' + formatMm(sp.height_mm) + ' mm', true],
-      ['拾取方式', sp.mode_label + '拾取', false],
-      ['内侧深度', forward, false],
-      ['外侧深度', reverse, false],
-      ['上下留空', '上 ' + formatMm(p.blank_top) + ' / 下 ' + formatMm(p.blank_bottom) + ' mm', false]
-    ];
-    box.innerHTML = rows.map(function (row) {
-      return '<dt>' + escapeHtml(row[0]) + '</dt><dd' + (row[2] ? ' class="strong"' : '') +
-        '>' + escapeHtml(row[1]) + '</dd>';
-    }).join('');
-  }
-
-  function renderOrientation() {
-    var box = $('orientation-info');
-    var btn = $('btn-flip');
-    if (!box || !btn) return;
-    var sp = state.space;
-    var flip = !!state.params.flip_normal;
-    var n = (sp.n || [0, 0, 0]).map(function (v) {
-      return flip ? -v : v;
-    });
-    var vec = n.map(function (v) { return formatMm(v, 3); }).join(', ');
-    box.innerHTML = '<div class="orientation-status"><span class="orient-dot' +
-      (flip ? ' flipped' : '') + '"></span>' +
-      (flip ? '已翻转（与拾取时相反）' : '与拾取时一致') +
-      '</div><div class="orientation-vector" title="当前外法线方向">外法线 n = (' +
-      escapeHtml(vec) + ')</div>';
-    btn.textContent = flip ? '恢复原朝向' : '翻转朝向';
-    btn.classList.toggle('is-active', flip);
-  }
-
-  function summaryRow(label, value, options) {
-    options = options || {};
-    var html = '<dt>' + escapeHtml(label) + '</dt><dd' + (options.strong ? ' class="strong"' : '') + '>' +
-      escapeHtml(value);
-    if (options.sub) html += '<span class="sub">' + escapeHtml(options.sub) + '</span>';
-    html += '</dd>';
-    return html;
-  }
-
-  function renderLayoutSummary() {
-    var box = $('layout-summary');
-    if (!box) return;
-    var lay = state.layout;
-    if (!lay.ok) {
-      box.innerHTML = '<dt>状态</dt><dd class="muted">请先修正参数错误</dd>';
       return;
     }
-    var s = lay.summary || {};
-    var counts = s.counts || {};
-    var p = state.params;
-    var sp = state.space;
-    var widths = uniqueRounded(s.door_widths, 1);
-    var heights = uniqueRounded(s.door_heights, 1);
-    var single;
-    if (widths.length === 1 && heights.length === 1) {
-      single = formatMm(widths[0]) + ' × ' + formatMm(heights[0]) + ' mm';
-    } else if (widths.length === 1) {
-      single = '宽 ' + formatMm(widths[0]) + ' × 高 ' +
-        heights.map(function (v) { return formatMm(v); }).join(' / ') + ' mm';
-    } else if (heights.length === 1) {
-      single = '宽 ' + widths.map(function (v) { return formatMm(v); }).join(' / ') +
-        ' × 高 ' + formatMm(heights[0]) + ' mm';
-    } else {
-      single = '宽 ' + widths.map(function (v) { return formatMm(v); }).join('/') +
-        ' × 高 ' + heights.map(function (v) { return formatMm(v); }).join('/') + ' mm';
-    }
-
-    var cabinetName = String(p.cabinet_name || '').trim();
-    var groupName = cabinetName || ('柜门 ' + formatMm(sp.width_mm) + '×' + formatMm(sp.height_mm));
-    var isOverlay = p.mount === 'overlay';
-    var isShelf = s.priority === 'shelf';
-    var autoDiv = (s.auto_dividers || []).filter(Boolean).length;
-    var autoShelf = (s.auto_shelves || []).filter(Boolean).length;
-    var hasAutoHint = (autoDiv + autoShelf) > 0;
-    var autoText = hasAutoHint
-      ? [autoDiv ? '立板 ' + autoDiv + ' 处' : '', autoShelf ? '层板 ' + autoShelf + ' 处' : '']
-        .filter(Boolean).join(' · ')
-      : '无';
-
-    var rows = [];
-    rows.push(summaryRow('柜体组名', groupName));
-    rows.push(summaryRow('安装方式', isOverlay ? '外盖' : '内嵌', {
-      sub: isOverlay
-        ? '门板厚 ' + formatMm(s.door_thickness) + ' mm，凸出画板'
-        : '退入 ' + formatMm(s.inset_depth) + ' mm，门板厚 ' + formatMm(s.door_thickness) + ' mm'
-    }));
-    rows.push(summaryRow('单扇门板', single, { strong: true }));
-    rows.push(summaryRow('门板总数', (counts.doors || 0) + ' 扇', {
-      sub: p.cols + ' 列 × ' + p.rows + ' 行'
-    }));
-    rows.push(summaryRow('门板总尺寸', formatMm(s.door_total_w) + ' × ' + formatMm(s.door_total_h) + ' mm'));
-    rows.push(summaryRow('切割优先', isShelf ? '层板优先' : '立板优先', {
-      sub: isShelf ? '层板整宽，立板被层板分段' : '立板整高，层板被立板分段'
-    }));
-    rows.push(summaryRow('立板 / 层板', (counts.dividers || 0) + ' 段 / ' + (counts.shelves || 0) + ' 段', {
-      sub: '厚 ' + formatMm(s.divider_thickness) + ' · 深 ' + formatMm(s.divider_depth) + ' mm'
-    }));
-    rows.push(summaryRow('自动板件', autoText));
-    box.innerHTML = rows.join('');
-  }
-
-  // ---------------- 配置与消息 ----------------
-
-  function updateConfigButtons() {
-    var select = $('config-select');
-    var has = !!(select && select.value);
-    if ($('btn-load')) $('btn-load').disabled = !has;
-    if ($('btn-delete')) $('btn-delete').disabled = !has;
-  }
-
-  function renderConfigs() {
-    var select = $('config-select');
-    if (!select) return;
-    var names = state.configs || [];
-    select.innerHTML = '';
-    var placeholder = document.createElement('option');
-    placeholder.value = '';
-    placeholder.textContent = names.length ? '— 选择已保存配置 —' : '— 暂无已保存配置 —';
-    select.appendChild(placeholder);
-    names.forEach(function (name) {
-      var option = document.createElement('option');
-      option.value = name;
-      option.textContent = name;
-      select.appendChild(option);
-    });
-    if (!selectedConfig || names.indexOf(selectedConfig) < 0) selectedConfig = '';
-    select.value = selectedConfig;
-    updateConfigButtons();
-  }
-
-  function noticeClass(kind) {
-    if (kind === 'error' || kind === 'success' || kind === 'warn' || kind === 'info') return kind;
-    return 'info';
-  }
-
-  function renderMessages() {
-    var box = $('message-panel');
-    var overlay = $('plan-overlay');
-    if (!box || !state) return;
-    var lay = state.layout;
-    var errors = lay.errors || [];
-    var warnings = lay.warnings || [];
-    var html = '';
-
-    if (errors.length) {
-      html += '<div class="msg msg-error"><div class="msg-title">参数需要调整</div><ul>' +
-        errors.map(function (e) { return '<li>' + escapeHtml(e) + '</li>'; }).join('') + '</ul></div>';
-    }
-    if (warnings.length) {
-      html += '<div class="msg msg-warn"><div class="msg-title">提示</div><ul>' +
-        warnings.map(function (w) { return '<li>' + escapeHtml(w) + '</li>'; }).join('') + '</ul></div>';
-    }
-    if (localNotice && localNotice.text) {
-      html += '<div class="msg msg-' + noticeClass(localNotice.kind) + '">' +
-        escapeHtml(localNotice.text) + '</div>';
-    }
-    box.innerHTML = html;
-    box.hidden = html === '';
-
-    if (overlay) {
-      if (lay.ok) {
-        overlay.hidden = true;
-        overlay.innerHTML = '';
-      } else {
-        overlay.hidden = false;
-        overlay.innerHTML = '<div class="overlay-card"><div class="overlay-icon">!</div>' +
-          '<div class="overlay-title">当前参数无法生成</div>' +
-          '<div class="overlay-text">' + escapeHtml(errors[0] || '请检查参数设置') + '</div>' +
-          '<div class="overlay-hint">' +
-          (errors.length > 1 ? '共有 ' + errors.length + ' 项问题，请查看右侧提示' : '修正后预览会自动更新') +
-          '</div></div>';
-      }
-    }
-  }
-
-  function updateConfirmButton() {
-    var btn = $('btn-confirm');
-    if (!btn) return;
-    if (pendingConfirmSeq !== null) {
-      btn.disabled = true;
-      btn.textContent = '生成中…';
-      btn.title = '正在生成，请稍候';
-      return;
-    }
-    var ready = !!(state && state.layout && state.layout.ok);
-    btn.textContent = '确定生成';
-    btn.disabled = !ready;
-    btn.title = ready ? '生成门板与板件，并作为一个组加入模型' : '请先修正参数错误';
-  }
-
-  // ---------------- 事件绑定 ----------------
-
-  function bindEvents() {
-    CHANGE_RECOMPUTE_IDS.forEach(function (id) {
-      var el = $(id);
-      if (!el) return;
-      el.addEventListener('change', function () {
-        if (!state) return;
-        sendRecompute();
-      });
-    });
-
-    var smart = $('smart_depth');
-    if (smart) {
-      smart.addEventListener('change', function () {
-        if (!state) return;
-        updateDisabledStates();
-        sendRecompute();
-      });
-    }
-
-    Array.prototype.forEach.call(document.querySelectorAll('input[name="mount"]'), function (radio) {
-      radio.addEventListener('change', function () {
-        if (!state) return;
-        updateDisabledStates();
-        sendRecompute();
-      });
-    });
-
-    var colRow = $('col-size-row');
-    var rowRow = $('row-size-row');
-    [colRow, rowRow].forEach(function (container) {
-      if (!container) return;
-      container.addEventListener('change', function (event) {
-        var input = event.target && event.target.closest ? event.target.closest('.size-input') : null;
-        if (!input || !state || input.disabled) return;
-        var raw = String(input.value).trim();
-        var value = Number(raw);
-        if (raw === '' || !isFinite(value)) {
-          renderSizeEditors();
-          return;
-        }
-        var params = collectParams();
-        callRuby('set_length', {
-          params: params,
-          kind: input.dataset.kind,
-          index: Number(input.dataset.index),
-          value: value
-        });
-      });
-    });
-
-    var boardControls = $('board-controls');
-    if (boardControls) {
-      boardControls.addEventListener('change', function (event) {
-        var cb = event.target && event.target.closest ? event.target.closest('.board-toggle') : null;
-        if (!cb || cb.disabled || !state) return;
-        var idx = Number(cb.dataset.index);
-        if (cb.dataset.kind === 'divider') {
-          if (!Array.isArray(state.params.divider_manual)) state.params.divider_manual = [];
-          state.params.divider_manual[idx] = !!cb.checked;
-        } else if (cb.dataset.kind === 'shelf') {
-          if (!Array.isArray(state.params.shelf_manual)) state.params.shelf_manual = [];
-          state.params.shelf_manual[idx] = !!cb.checked;
-        }
-        sendRecompute();
-      });
-    }
-
-    var canvas = $('plan-canvas');
-    if (canvas) {
-      canvas.addEventListener('click', function (event) {
-        var btn = event.target && event.target.closest ? event.target.closest('.door-chip') : null;
-        if (!btn || !state) return;
-        cycleOpening(Number(btn.dataset.row), Number(btn.dataset.col));
-      });
-    }
-
-    [$('tab-doors'), $('tab-boards')].forEach(function (tab) {
-      if (!tab) return;
-      tab.addEventListener('click', function () {
-        var view = tab.dataset.view;
-        if (view === currentView) return;
-        currentView = view;
-        $('tab-doors').classList.toggle('active', view === 'doors');
-        $('tab-boards').classList.toggle('active', view === 'boards');
-        $('tab-doors').setAttribute('aria-selected', view === 'doors' ? 'true' : 'false');
-        $('tab-boards').setAttribute('aria-selected', view === 'boards' ? 'true' : 'false');
-        renderPreviewSub();
-        if (state) renderPreview();
-      });
-    });
-
-    var flipBtn = $('btn-flip');
-    if (flipBtn) {
-      flipBtn.addEventListener('click', function () {
-        if (!state) return;
-        var p = collectParams();
-        p.flip_normal = !state.params.flip_normal;
-        var def = p.flip_normal
-          ? Number(state.space.default_depth_reverse_mm)
-          : Number(state.space.default_depth_forward_mm);
-        if (!isFinite(def)) def = 550;
-        p.depth = def;
-        if (p.smart_depth) p.divider_depth = def;
-
-        state.params.flip_normal = p.flip_normal;
-        state.params.depth = def;
-        if (p.smart_depth) state.params.divider_depth = def;
-        setNumberValue('depth', def);
-        if (p.smart_depth) setNumberValue('divider_depth', def);
-        renderOrientation();
-        if (p.smart_depth) updateDisabledStates();
-        callRuby('recompute', { params: p });
-      });
-    }
-
-    var configSelect = $('config-select');
-    if (configSelect) {
-      configSelect.addEventListener('change', function () {
-        selectedConfig = configSelect.value;
-        updateConfigButtons();
-      });
-    }
-
-    var saveBtn = $('btn-save');
-    if (saveBtn) {
-      saveBtn.addEventListener('click', function () {
-        if (!state) return;
-        var input = $('config-name');
-        var name = String(input.value || '').trim();
-        if (!name) {
-          setLocalNotice('请输入配置名称', 'error');
-          input.focus();
-          return;
-        }
-        callRuby('save_config', { name: name, params: collectParams() });
-      });
-    }
-
-    var loadBtn = $('btn-load');
-    if (loadBtn) {
-      loadBtn.addEventListener('click', function () {
-        if (!state) return;
-        var name = configSelect ? configSelect.value : '';
-        if (!name) return;
-        callRuby('load_config', { name: name, params: collectParams() });
-      });
-    }
-
-    var deleteBtn = $('btn-delete');
-    if (deleteBtn) {
-      deleteBtn.addEventListener('click', function () {
-        if (!state) return;
-        var name = configSelect ? configSelect.value : '';
-        if (!name) return;
-        callRuby('delete_config', { name: name });
-      });
-    }
-
-    var configName = $('config-name');
-    if (configName) {
-      configName.addEventListener('keydown', function (event) {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          if (saveBtn) saveBtn.click();
-        }
-      });
-    }
-
-    var cancelBtn = $('btn-cancel');
-    if (cancelBtn) {
-      cancelBtn.addEventListener('click', function () {
-        callRuby('cancel', {});
-      });
-    }
-
-    var confirmBtn = $('btn-confirm');
-    if (confirmBtn) {
-      confirmBtn.addEventListener('click', doConfirm);
-    }
-
-    document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape') {
+    if (event.key === 'Tab' && numeric(input)) commit(input);
+    if (event.ctrlKey && !input.matches('input, textarea, select') && backdrop.hidden && pickSeq === null) {
+      const key = event.key.toLowerCase();
+      if (key === 'z' || key === 'y') {
         event.preventDefault();
-        callRuby('cancel', {});
-      }
-    });
-
-    window.addEventListener('resize', scheduleFit);
-    if (typeof ResizeObserver !== 'undefined') {
-      var stage = $('plan-stage');
-      if (stage) {
-        try {
-          var observer = new ResizeObserver(function () { scheduleFit(); });
-          observer.observe(stage);
-        } catch (err) {
-          // ResizeObserver 仅用于优化，失败时仍由 window resize 与渲染时调度兜底。
-        }
+        get(key === 'z' ? 'undoBtn' : 'redoBtn').click();
       }
     }
-  }
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    if (pickSeq !== null) window.sketchup.cancel_pick('{}');
+    else if (!backdrop.hidden) dismiss();
+    else if (numeric(input) && drafts.has(input.dataset.key)) {
+      const key = input.dataset.key;
+      dirty.delete(input);
+      drafts.delete(key);
+      if (bridge.current.invalid?.[key]) bridge.submit({ type: 'discard', key });
+      render({ ...bridge.current, error: null });
+    } else if (!preview.popup.hidden || (preview.batchMenu && !preview.batchMenu.hidden)) {
+      preview.closePopup();
+    } else if (preview.selected.length) preview.choose([]);
+  });
 
-  function cycleOpening(row, col) {
-    if (!state || row < 0 || col < 0) return;
-    var openings = state.params.openings;
-    if (!Array.isArray(openings) || !Array.isArray(openings[row])) return;
-    var current = openings[row][col];
-    var idx = OPENING_ORDER.indexOf(current);
-    var next = OPENING_ORDER[(idx + 1) % OPENING_ORDER.length];
-    openings[row][col] = next;
-    sendRecompute();
-  }
-
-  function doConfirm() {
-    if (!state || pendingConfirmSeq !== null) return;
-    if (!state.layout || !state.layout.ok) return;
-    try {
-      pendingConfirmSeq = invokeRuby('confirm', { params: collectParams() });
-      updateConfirmButton();
-    } catch (err) {
-      pendingConfirmSeq = null;
-      setLocalNotice('生成失败：' + err.message, 'error');
-    }
-  }
-
-  // ---------------- 启动 ----------------
-
-  function showBootError(message) {
-    var el = $('boot-error');
-    if (!el) return;
-    el.hidden = false;
-    el.innerHTML = '<div class="boot-error-card">' + escapeHtml(message) + '</div>';
-  }
-
-  function boot() {
-    bindEvents();
-    window.SuDoor = {
-      on_state: function (payload) {
-        try {
-          applyState(payload);
-        } catch (err) {
-          console.error('[su-door] 界面更新异常', err);
-          if (typeof window.console !== 'undefined') console.error(err && err.stack ? err.stack : err);
-          setLocalNotice('界面更新失败：' + err.message, 'error');
-        }
-      },
-      on_error: function (payload) {
-        onBridgeError(payload);
-      }
+  for (const [method, btn] of Object.entries(picks)) {
+    btn.onclick = () => {
+      if (pickSeq !== null) window.sketchup.switch_pick(JSON.stringify({ seq: pickSeq, method }));
+      else bridge.submit({ type: 'repick', method });
     };
-
-    if (!bridgeAvailable()) {
-      showBootError('未检测到 SketchUp 回调接口。请通过 SketchUp 顶部菜单「扩展 → su-door 柜门生成」打开本面板。');
-      return;
-    }
-    var confirmBtn = $('btn-confirm');
-    if (confirmBtn) confirmBtn.disabled = true;
-    try {
-      window.sketchup.dialog_ready(JSON.stringify({}));
-    } catch (err) {
-      showBootError('初始化失败：' + err.message);
-    }
   }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot);
-  } else {
-    boot();
+  for (const [field, check] of Object.entries(links)) {
+    check.onchange = () => bridge.submit({ type: 'set', field, value: check.checked });
   }
+  for (const [field, dec, inc] of [
+    ['cols', get('colsDecBtn'), get('colsIncBtn')], ['rows', get('rowsDecBtn'), get('rowsIncBtn')]
+  ]) {
+    dec.onclick = () => bridge.submit({ type: 'set', field, step: -1 });
+    inc.onclick = () => bridge.submit({ type: 'set', field, step: 1 });
+  }
+  get('equalizeBtn').onclick = () => bridge.submit({ type: 'equalize' });
+  get('toggleSplitGapBtn').onclick = () => bridge.submit({
+    type: 'set', field: 'gap_split', value: !bridge.current.state.params.gap_split
+  });
+  get('undoBtn').onclick = () => bridge.submit({ type: 'undo' });
+  get('redoBtn').onclick = () => bridge.submit({ type: 'redo' });
+  presets.onchange = () => {
+    const value = presets.value;
+    if (!value) { configValue = ''; return; }
+    presets.value = configValue;
+    bridge.submit({ type: 'load_config', name: value.slice(2), preset: value.startsWith('p:') });
+  };
+  get('savePresetBtn').onclick = () => configPopup(true);
+  get('morePresetBtn').onclick = () => configPopup(false);
+  get('modalCloseBtn').onclick = dismiss;
+  backdrop.onclick = event => { if (event.target === backdrop) dismiss(); };
+  closeModal();
+  for (const btn of [get('cancelBtn'), get('closeBtn')]) {
+    btn.onmousedown = event => event.preventDefault();
+  }
+  get('cancelBtn').onclick = cancelDraft;
+  get('closeBtn').onclick = closePanel;
+  // 保持数字框焦点到 click，统一收口，避免失焦回包抢先改写按钮扇数。
+  generate.onmousedown = event => event.preventDefault();
+  generate.onclick = () => {
+    const count = bridge.current?.state.layout?.count;
+    if (!count) return;
+    commit(document.activeElement);
+    if (generate.disabled || [...drafts.values()].some(draft => draft.error)) return;
+    if (count !== bridge.current.state.layout?.count) return message(problem({ code: 'count' }), true);
+    bridge.submit({ type: 'generate', count });
+    if (bridge.generating) {
+      generate.disabled = true;
+      generate.textContent = '生成中…';
+    }
+  };
+
+  window.SuDoor = {
+    on_state(payload) {
+      const initial = !bridge.current && payload.seq === 0;
+      bridge.receive(payload);
+      // 首拾和重拾共用请求序号，取消后留在空态，等待用户主动重试。
+      if (initial && !bridge.current?.state.region) bridge.submit({ type: 'repick', method: 'face' });
+      else if (payload.waiting_pick) bridge.submit({ type: 'repick', method: payload.waiting_pick });
+    },
+    picking(method, seq) {
+      if (bridge.pending?.type !== 'repick' || seq <= bridge.current.seq) return;
+      window.SuDoor.picking_state(true, method, seq);
+      if (bridge.current.state.region) message('请在模型中拾取，Esc 取消', false);
+    },
+    picking_state(active, method, seq) {
+      pickingActive = !!active;
+      if (method) pickTool = method;
+      if (pickingActive) {
+        if (seq != null) pickSeq = seq;
+        highlightPick(pickTool);
+        restrictEditing(true);
+        generate.disabled = true;
+        preview.closePopup();
+      } else {
+        pickSeq = null;
+        highlightPick(null);
+        const state = bridge.current?.state;
+        if (state) {
+          restrictEditing(!state.region);
+          const issue = bridge.current.error || state.error || bridge.current.reference_error;
+          const blocked = bridge.confirming || Object.keys(bridge.current.invalid || {}).length > 0;
+          generate.disabled = blocked || !state.layout || bridge.generating || !!issue;
+        }
+      }
+    }
+  };
+  if (window.sketchup) window.sketchup.dialog_ready('{}');
+  else message('请从 SketchUp 扩展菜单打开 su-door 柜门生成。', true);
 })();

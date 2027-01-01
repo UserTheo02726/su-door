@@ -1,0 +1,3676 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>门板设计 · su-door 交互原型预演</title>
+  <style>
+    :root {
+      --ink: #0f172a;
+      --body: #334155;
+      --muted: #64748b;
+      --line: #e2e8f0;
+      --edge: #cbd5e1;
+      --surface: #ffffff;
+      --canvas-bg: #f8fafc;
+      --accent: #0284c7;
+      --accent-hover: #0369a1;
+      --accent-soft: #f0f9ff;
+      --accent-border: #38bdf8;
+      --accent-disabled: #bae6fd;
+      --blue: #0284c7;
+      --blue-bright: #0ea5e9;
+      --blue-soft: #e0f2fe;
+      --blue-hover: #38bdf8;
+      --blue-light: #f0f9ff;
+      --pink: #ec4899;
+      --pink-dark: #db2777;
+      --pink-text: #be185d;
+      --pink-soft: #fdf2f8;
+      --pink-border: #f472b6;
+      --door-fill: rgba(224, 242, 254, 0.84);
+      --door-border: #0284c7;
+      --door-mark: #0f172a;
+      --disabled: #94a3b8;
+      --err-border: #dc2626;
+      --err-text: #b91c1c;
+      --err-soft: #fef2f2;
+      --warn: #d97706;
+      --warn-soft: #fffbeb;
+      --side: 360px;
+      --top: 52px;
+      --bottom: 60px;
+      --radius: 6px;
+      --shadow-sm: 0 2px 8px rgba(27, 41, 60, 0.08);
+      --shadow-lg: 0 10px 28px rgba(27, 41, 60, 0.16);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 14px;
+      color: var(--body);
+      background: var(--surface);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    input, select, button {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    .num {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* App Shell */
+    .app {
+      display: grid;
+      grid-template-rows: var(--top) 1fr var(--bottom);
+      grid-template-columns: var(--side) 1fr;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Topbar */
+    .topbar {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 18px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      z-index: 20;
+    }
+
+    .topbar-left, .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: #ffffff;
+      border: 1px solid var(--line);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+    }
+
+    .brand-title {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--ink);
+      letter-spacing: -0.01em;
+    }
+
+    .v-sep {
+      width: 1px;
+      height: 22px;
+      background: var(--line);
+      flex-shrink: 0;
+    }
+
+    .pick-tool-group {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 7px;
+    }
+
+    .pick-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 6px 4px 5px;
+      border-radius: var(--radius);
+      border: 1px solid var(--edge);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.14s;
+      white-space: nowrap;
+    }
+
+    .pick-btn svg {
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+
+    .pick-btn:hover {
+      border-color: var(--pink-border);
+      background: var(--pink-soft);
+      color: var(--pink-text);
+    }
+
+    .pick-btn.active {
+      border-color: var(--pink);
+      background: var(--pink-soft);
+      color: var(--pink-text);
+      font-weight: 600;
+      box-shadow: 0 0 0 1px rgba(236, 72, 153, 0.18);
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 12px;
+      border-radius: var(--radius);
+      border: 1px solid var(--edge);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.14s;
+      white-space: nowrap;
+    }
+
+    .btn:hover:not(:disabled) {
+      border-color: var(--blue-hover);
+      background: var(--blue-light);
+    }
+
+    .btn:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2px solid var(--blue);
+      outline-offset: 1px;
+    }
+
+    .btn:disabled {
+      color: var(--disabled);
+      border-color: var(--line);
+      background: #fafbfd;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      height: 40px;
+      padding: 0 20px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+      color: #fff;
+    }
+
+    .btn-primary:disabled {
+      background: var(--accent-disabled);
+      border-color: var(--accent-disabled);
+      color: #fff;
+    }
+
+    .btn-danger {
+      border: 1px solid #ef4444;
+      background: #ef4444;
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: #dc2626;
+      border-color: #dc2626;
+      color: #ffffff;
+    }
+
+    .btn-suggest {
+      border-color: var(--blue-hover);
+      background: var(--blue-soft);
+      color: var(--blue);
+      font-weight: 600;
+    }
+
+    .btn-suggest:hover:not(:disabled) {
+      background: #dce9ff;
+      border-color: var(--blue);
+    }
+
+    .btn-link {
+      border: none;
+      background: transparent;
+      color: var(--blue);
+      height: auto;
+      padding: 2px 4px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      border-radius: 4px;
+    }
+
+    .btn-link:hover:not(:disabled) {
+      background: var(--blue-soft);
+    }
+
+    .btn-link:disabled {
+      color: var(--disabled);
+      cursor: not-allowed;
+    }
+
+    .btn-icon {
+      width: 34px;
+      padding: 0;
+    }
+
+    .btn-close {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+
+    .btn-close:hover {
+      background: var(--err-soft);
+      color: var(--err-text);
+    }
+
+    /* Sidebar */
+    .sidebar {
+      border-right: 1px solid var(--line);
+      background: var(--surface);
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 10px 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .section {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .section:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .section-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .unit-tag {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 10px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .field-label {
+      font-size: 12.5px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .field-hint {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    /* Input & Stepper */
+    .stepper {
+      display: flex;
+      align-items: stretch;
+      height: 30px;
+      border: 1px solid var(--edge);
+      border-radius: var(--radius);
+      overflow: hidden;
+      background: var(--surface);
+      transition: border-color 0.14s, box-shadow 0.14s;
+    }
+
+    .stepper:focus-within {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.14);
+    }
+
+    .stepper button {
+      width: 30px;
+      border: none;
+      background: var(--canvas-bg);
+      color: var(--ink);
+      font-size: 16px;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      transition: background 0.12s;
+    }
+
+    .stepper button:hover:not(:disabled) {
+      background: var(--blue-soft);
+      color: var(--blue);
+    }
+
+    .stepper button:disabled {
+      color: var(--disabled);
+      cursor: not-allowed;
+    }
+
+    .stepper input {
+      flex: 1;
+      width: 0;
+      min-width: 0;
+      border: none;
+      text-align: center;
+      font-weight: 600;
+      color: var(--ink);
+      background: transparent;
+      outline: none;
+      padding: 0 4px;
+    }
+
+    .num-input {
+      width: 100%;
+      height: 30px;
+      border: 1px solid var(--edge);
+      border-radius: var(--radius);
+      padding: 0 8px;
+      text-align: center;
+      font-weight: 500;
+      color: var(--ink);
+      background: var(--surface);
+      transition: border-color 0.14s, box-shadow 0.14s;
+    }
+
+    .num-input:hover:not(:disabled) {
+      border-color: var(--blue-hover);
+    }
+
+    .num-input:focus {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.14);
+      outline: none;
+    }
+
+    .num-input:disabled {
+      background: var(--canvas-bg);
+      color: var(--disabled);
+      border-color: var(--line);
+      cursor: not-allowed;
+    }
+
+    .num-input.error {
+      border-color: var(--err-border);
+      background: var(--err-soft);
+      color: var(--err-text);
+    }
+
+    /* Compass controls */
+    .compass-row {
+      display: grid;
+      grid-template-columns: 1fr 1px 1fr;
+      gap: 10px;
+      align-items: start;
+    }
+
+    .compass-divider {
+      width: 1px;
+      height: 100%;
+      background: var(--line);
+    }
+
+    .compass-box {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .compass-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .link-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .link-check input {
+      accent-color: var(--blue);
+      cursor: pointer;
+    }
+
+    .link-check.disabled {
+      color: var(--disabled);
+      cursor: not-allowed;
+    }
+
+    .compass-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 27px);
+      gap: 4px;
+      align-items: center;
+      justify-items: center;
+    }
+
+    .compass-grid .num-input {
+      height: 27px;
+      font-size: 12.5px;
+      padding: 0 2px;
+    }
+
+    .compass-top { grid-column: 2; grid-row: 1; }
+    .compass-left { grid-column: 1; grid-row: 2; }
+    .compass-center { grid-column: 2; grid-row: 2; }
+    .compass-right { grid-column: 3; grid-row: 2; }
+    .compass-bottom { grid-column: 2; grid-row: 3; }
+
+    .compass-center-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 1.5px dashed var(--edge);
+    }
+
+    .compass-center-gap {
+      background: var(--blue-soft) !important;
+      border-color: var(--blue-hover) !important;
+      color: var(--blue) !important;
+      font-weight: 700 !important;
+    }
+
+    .gap-legend {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .blue-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--blue);
+      margin-right: 4px;
+    }
+
+    .split-gap-box {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding: 8px;
+      background: var(--blue-light);
+      border: 1px solid var(--blue-hover);
+      border-radius: var(--radius);
+    }
+
+    .cover-summary {
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      border-radius: var(--radius);
+      padding: 8px 10px;
+      font-size: 12.5px;
+      color: var(--accent);
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      line-height: 1.45;
+    }
+
+    .cover-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      margin-top: 5px;
+      flex-shrink: 0;
+    }
+
+    /* Main Right Workspace */
+    .workspace {
+      display: grid;
+      grid-template-rows: 53px 1fr auto;
+      background: var(--canvas-bg);
+      min-width: 0;
+      min-height: 0;
+      position: relative;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 0 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .toolbar-left, .toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .toolbar-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .mode-pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--canvas-bg);
+      border: 1px solid var(--line);
+      color: var(--body);
+    }
+
+    .frame-badge {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .zoom-group {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--edge);
+      border-radius: var(--radius);
+      overflow: hidden;
+      background: var(--surface);
+    }
+
+    .zoom-group button {
+      height: 30px;
+      min-width: 30px;
+      padding: 0 8px;
+      border: none;
+      background: transparent;
+      color: var(--ink);
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .zoom-group button:hover {
+      background: var(--blue-light);
+      color: var(--blue);
+    }
+
+    .zoom-val {
+      padding: 0 8px;
+      font-size: 12.5px;
+      color: var(--muted);
+      border-left: 1px solid var(--line);
+      border-right: 1px solid var(--line);
+      min-width: 52px;
+      text-align: center;
+    }
+
+    /* Preview Canvas Area */
+    .canvas-stage {
+      position: relative;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      padding: 58px 86px 58px 86px;
+      min-height: 0;
+      cursor: grab;
+      background-image: radial-gradient(rgba(148, 163, 184, 0.22) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+
+    .canvas-stage.panning {
+      cursor: grabbing;
+    }
+
+    .canvas-stage.panning .cell {
+      cursor: grabbing;
+    }
+
+    .toast-bar {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 40;
+      background: var(--surface);
+      border: 1px solid var(--edge);
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 13px;
+      color: var(--ink);
+      box-shadow: var(--shadow-sm);
+      display: none;
+      align-items: center;
+      gap: 8px;
+      max-width: min(580px, calc(100% - 32px));
+    }
+
+    .toast-bar.visible {
+      display: inline-flex;
+    }
+
+    .toast-bar.error {
+      border-color: var(--err-border);
+      color: var(--err-text);
+      background: #fff;
+    }
+
+    .toast-bar.success {
+      border-color: var(--accent-border);
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    /* Stage Wrapper */
+    .board-wrap {
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .select-all-btn {
+      position: absolute;
+      top: -42px;
+      left: -68px;
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 5px;
+      border: 1px solid var(--edge);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .select-all-btn:hover {
+      border-color: var(--blue-hover);
+      color: var(--blue);
+      background: var(--blue-light);
+    }
+
+    .board-frame {
+      position: relative;
+      background: rgba(241, 245, 249, 0.45);
+      border: 1px solid rgba(148, 163, 184, 0.36);
+      border-radius: 4px;
+      overflow: visible;
+    }
+
+    /* Dashed Underlay Representing Picked Rectangle (Pink Tint) */
+    .picked-underlay {
+      position: absolute;
+      z-index: 0;
+      pointer-events: none;
+      border: 1.5px dashed rgba(236, 72, 153, 0.52);
+      background:
+        repeating-linear-gradient(
+          -45deg,
+          rgba(236, 72, 153, 0.08),
+          rgba(236, 72, 153, 0.08) 6px,
+          rgba(252, 231, 243, 0.14) 6px,
+          rgba(252, 231, 243, 0.14) 12px
+        );
+      border-radius: 3px;
+    }
+
+    .picked-underlay-outline {
+      position: absolute;
+      z-index: 5;
+      pointer-events: none;
+      border: 1.25px dashed rgba(236, 72, 153, 0.48);
+      border-radius: 3px;
+    }
+
+    .picked-node {
+      position: absolute;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 1.6px solid rgba(236, 72, 153, 0.78);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
+    .stage-picked-badge {
+      position: absolute;
+      right: 16px;
+      bottom: 14px;
+      z-index: 25;
+      font-size: 13px;
+      font-weight: 700;
+      color: #000000;
+      background: rgba(255, 255, 255, 0.9);
+      border: 1px solid var(--line);
+      padding: 4px 10px;
+      border-radius: 6px;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    /* Headers & Annotations */
+    .col-header {
+      position: absolute;
+      top: -48px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .row-header {
+      position: absolute;
+      left: -82px;
+      width: 74px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 3px;
+    }
+
+    /* Inline Dim Controls inside Bottom Context Bar */
+    .ctx-dim-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: 4px;
+    }
+
+    .ctx-dim-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .index-pill {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 1px 7px;
+      cursor: pointer;
+    }
+
+    .index-pill:hover {
+      border-color: var(--blue);
+      color: var(--blue);
+      background: var(--blue-soft);
+    }
+
+    .dim-chip {
+      display: inline-flex;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--edge);
+      border-radius: 5px;
+      height: 24px;
+      overflow: hidden;
+      box-shadow: 0 1px 2px rgba(27, 41, 60, 0.05);
+    }
+
+    .dim-chip:focus-within, .dim-chip.active {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.14);
+    }
+
+    .dim-chip.locked {
+      border-color: var(--blue);
+      background: var(--blue-light);
+    }
+
+    .dim-chip input {
+      width: 50px;
+      height: 100%;
+      border: none;
+      text-align: center;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink);
+      background: transparent;
+      outline: none;
+      padding: 0 2px;
+    }
+
+    .lock-btn {
+      width: 22px;
+      height: 100%;
+      border: none;
+      border-left: 1px solid var(--line);
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      padding: 0;
+    }
+
+    .lock-btn:hover {
+      color: var(--blue);
+      background: var(--blue-soft);
+    }
+
+    .lock-btn.locked {
+      color: var(--blue);
+      background: var(--blue-soft);
+    }
+
+    /* Door Cell */
+    .cell {
+      position: absolute;
+      z-index: 2;
+      background: var(--door-fill);
+      border: 1.5px solid var(--door-border);
+      border-radius: 3px;
+      cursor: pointer;
+      transition: box-shadow 0.12s, border-color 0.12s, background 0.12s;
+      overflow: hidden;
+    }
+
+    .cell:hover {
+      box-shadow: 0 0 0 2px var(--blue-hover);
+    }
+
+    .cell.affected {
+      box-shadow: 0 0 0 2.5px var(--blue-hover);
+    }
+
+    .cell.selected {
+      border-color: var(--pink);
+      box-shadow: 0 0 0 2.5px var(--pink);
+      z-index: 6;
+    }
+
+    .cell.conflict {
+      border-color: var(--err-border) !important;
+      box-shadow: 0 0 0 3px var(--err-border) !important;
+      z-index: 8;
+    }
+
+    .cell-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .cell-label {
+      position: absolute;
+      top: 5px;
+      left: 6px;
+      z-index: 2;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--blue);
+      background: rgba(255, 255, 255, 0.8);
+      padding: 1px 5px;
+      border-radius: 3px;
+      pointer-events: none;
+    }
+
+    .cell.selected .cell-label {
+      color: var(--pink-text);
+      background: var(--pink-soft);
+    }
+
+
+
+
+    .cell-lock-badge {
+      position: absolute;
+      bottom: 5px;
+      right: 6px;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--blue);
+      background: var(--blue-soft);
+      border: 1px solid var(--blue-hover);
+      padding: 1px 5px;
+      border-radius: 3px;
+      pointer-events: none;
+    }
+
+    .cell-check {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      background: var(--pink);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      pointer-events: none;
+    }
+
+    .swing-pill {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(2, 132, 199, 0.42);
+      background: rgba(255, 255, 255, 0.92);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+      z-index: 3;
+      white-space: nowrap;
+    }
+
+    .swing-pill:hover {
+      border-color: var(--blue);
+      color: var(--blue);
+      background: #fff;
+    }
+
+    /* Drag Ghost Badge */
+    /* Door Settings Popover */
+    .popover {
+      position: absolute;
+      z-index: 35;
+      width: 308px;
+      background: var(--surface);
+      border: 1px solid var(--edge);
+      border-radius: 10px;
+      box-shadow: var(--shadow-lg);
+      padding: 14px;
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .popover.open {
+      display: flex;
+    }
+
+    .popover-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .popover-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .popover-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-left: 6px;
+      font-weight: 500;
+    }
+
+    .swing-cards {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .swing-card {
+      height: 70px;
+      border: 1.5px solid var(--edge);
+      border-radius: 7px;
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      cursor: pointer;
+      transition: all 0.14s;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--body);
+    }
+
+    .swing-card:hover {
+      border-color: var(--blue-hover);
+      background: var(--blue-light);
+    }
+
+    .swing-card.active {
+      border-color: var(--blue);
+      background: var(--blue-soft);
+      color: var(--blue);
+      font-weight: 700;
+    }
+
+    .popover-note {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .popover-dims {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--line);
+    }
+
+    .dim-lock-group {
+      display: flex;
+      height: 34px;
+      border: 1px solid var(--edge);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .dim-lock-group:focus-within {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.14);
+    }
+
+    .dim-lock-group input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      text-align: center;
+      font-weight: 600;
+      outline: none;
+      padding: 0 4px;
+    }
+
+    .dim-lock-group .lock-btn {
+      width: 32px;
+    }
+
+    /* Context Action Bar (Below Canvas) */
+    .context-bar {
+      min-height: 64px;
+      padding: 10px 16px;
+      background: var(--surface);
+      border-top: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      position: relative;
+    }
+
+    .context-bar.opt-mode {
+      background: #fcfdff;
+      border-top: 2px solid var(--blue);
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+    }
+
+    .context-left, .context-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .ctx-summary {
+      font-size: 13px;
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .ctx-sub {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .split-btn-group {
+      display: inline-flex;
+      position: relative;
+    }
+
+    .inline-menu {
+      position: absolute;
+      bottom: calc(100% + 6px);
+      right: 0;
+      z-index: 45;
+      background: var(--surface);
+      border: 1px solid var(--edge);
+      border-radius: 8px;
+      box-shadow: var(--shadow-lg);
+      padding: 10px;
+      min-width: 224px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .inline-menu-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    /* Width Opt Preview Bar */
+    .opt-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* Bottom Bar */
+    .bottombar {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 0 18px;
+      background: var(--surface);
+      border-top: 1px solid var(--line);
+      z-index: 20;
+    }
+
+    .bottom-left, .bottom-mid, .bottom-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .preset-select {
+      height: 34px;
+      min-width: 150px;
+      border: 1px solid var(--edge);
+      border-radius: var(--radius);
+      padding: 0 10px;
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .stats-text {
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    .stats-text strong {
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    /* Modal Backdrop */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(27, 41, 60, 0.36);
+      z-index: 80;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 460px;
+      background: var(--surface);
+      border-radius: 10px;
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .modal-head {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .modal-body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 66vh;
+      overflow-y: auto;
+    }
+
+    .modal-foot {
+      padding: 12px 16px;
+      border-top: 1px solid var(--line);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      background: var(--canvas-bg);
+    }
+
+    .code-preview {
+      background: #182334;
+      color: #dbe7f5;
+      padding: 12px;
+      border-radius: 6px;
+      font-family: Consolas, Monaco, monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      overflow-x: auto;
+      user-select: text;
+    }
+
+    /* Responsive Breakpoints per Spec */
+    @media (max-width: 1020px) {
+      :root { --side: 318px; }
+    }
+
+    @media (max-width: 820px) {
+      :root { --side: 268px; }
+      body { font-size: 13px; }
+      .cover-dot { display: none; }
+    }
+
+    @media (max-width: 700px) {
+      :root { --side: 224px; --top: auto; --bottom: auto; }
+      .topbar, .bottombar, .toolbar { flex-wrap: wrap; padding: 8px 12px; }
+      .grid-2, .compass-row { grid-template-columns: 1fr; }
+      .compass-divider { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Topbar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"><g><polygon points="5.6,3.4 18.0,5.2 16.2,18.6 3.8,16.8" fill="#EC4899" fill-opacity="0.22" stroke="#EC4899" stroke-width="1.5" stroke-linejoin="round"/><line x1="7.6" y1="10.8" x2="12.0" y2="7.0" stroke="#EC4899" stroke-opacity="0.45" stroke-width="1.23" stroke-linecap="round"/><circle cx="5.6" cy="3.4" r="1.75" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.38"/><circle cx="16.6" cy="16.6" r="5.3" fill="#ffffff"/><g transform="translate(16.6, 16.6)"><path d="M0,-4.4 L0,-3.1 M0,3.1 L0,4.4 M-4.4,0 L-3.1,0 M3.1,0 L4.4,0 M-3.1,-3.1 L-2.2,-2.2 M2.2,2.2 L3.1,3.1 M3.1,-3.1 L2.2,-2.2 M-2.2,2.2 L-3.1,3.1" stroke="#0284C7" stroke-width="1.42" stroke-linecap="round"/><circle cx="0" cy="0" r="2.75" fill="#ffffff" stroke="#0284C7" stroke-width="1.42"/><circle cx="0" cy="0" r="0.95" fill="#EC4899"/></g></g></svg>
+          </div>
+          <span class="brand-title">门板设计</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button type="button" class="btn-close" id="closeBtn" aria-label="关闭窗口" title="放弃草稿并重置演示">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Left Parameter Sidebar -->
+    <aside class="sidebar">
+      <!-- 0. 拾取矩形面 -->
+      <section class="section">
+        <div class="section-head">
+          <h2 class="section-title">拾取矩形面</h2>
+          <span class="unit-tag">点击重选</span>
+        </div>
+        <div class="pick-tool-group" role="group" aria-label="拾取矩形面方式">
+          <button type="button" class="pick-btn active" id="pickFaceBtn" title="在模型中直接选中一个矩形面">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g><polygon points="7,3.5 19.5,5.5 17,20.5 4.5,18.5" fill="#EC4899" fill-opacity="0.22" stroke="#EC4899" stroke-width="1.5" stroke-linejoin="round"/><line x1="8.8" y1="12.4" x2="13.6" y2="8.0" stroke="#EC4899" stroke-opacity="0.45" stroke-width="1.23" stroke-linecap="round"/><line x1="10.8" y1="15.8" x2="16.0" y2="11.0" stroke="#EC4899" stroke-opacity="0.35" stroke-width="1.23" stroke-linecap="round"/><circle cx="7" cy="3.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="19.5" cy="5.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="17" cy="20.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="4.5" cy="18.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/></g></svg>
+            <span>选中矩形面</span>
+          </button>
+          <button type="button" class="pick-btn" id="pickDiagBtn" title="在模型中拾取对角两点确定矩形">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g><polygon points="7,3.5 19.5,5.5 17,20.5 4.5,18.5" fill="none" stroke="#0284C7" stroke-opacity="0.48" stroke-width="1.23" stroke-dasharray="2.4 2.1" stroke-linejoin="round"/><line x1="4.5" y1="18.5" x2="19.5" y2="5.5" stroke="#EC4899" stroke-width="1.5" stroke-linecap="round"/><circle cx="4.5" cy="18.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="19.5" cy="5.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/></g></svg>
+            <span>拾取对角点</span>
+          </button>
+          <button type="button" class="pick-btn" id="pick3PtBtn" title="在模型中依次拾取三点定矩形">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g><polyline points="4.5,18.5 7,3.5 19.5,5.5" fill="none" stroke="#0284C7" stroke-opacity="0.48" stroke-width="1.23" stroke-dasharray="2.4 2.1" stroke-linecap="round" stroke-linejoin="round"/><polyline points="4.5,18.5 17,20.5 19.5,5.5" fill="none" stroke="#EC4899" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.5" cy="18.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="17" cy="20.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="19.5" cy="5.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/></g></svg>
+            <span>三点定矩形</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 1. 行列布局 -->
+      <section class="section">
+        <div class="section-head">
+          <h2 class="section-title">行列布局</h2>
+          <button type="button" class="btn-link" id="equalizeBtn">恢复均分</button>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label class="field-label" for="colsInput">列数</label>
+            <div class="stepper">
+              <button type="button" id="colsDecBtn" aria-label="减少列数">−</button>
+              <input type="text" id="colsInput" class="num" value="2" />
+              <button type="button" id="colsIncBtn" aria-label="增加列数">+</button>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="rowsInput">行数</label>
+            <div class="stepper">
+              <button type="button" id="rowsDecBtn" aria-label="减少行数">−</button>
+              <input type="text" id="rowsInput" class="num" value="1" />
+              <button type="button" id="rowsIncBtn" aria-label="增加行数">+</button>
+            </div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label class="field-label" for="topClearanceInput">上留空</label>
+            <input type="text" id="topClearanceInput" class="num-input num" value="0" title="支持负数与四则算式（正数向内留空，负数向外加长）" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="bottomClearanceInput">下留空</label>
+            <input type="text" id="bottomClearanceInput" class="num-input num" value="0" title="支持负数与四则算式（正数向内留空，负数向外加长）" />
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 门板规格 -->
+      <section class="section">
+        <div class="section-head">
+          <h2 class="section-title">门板规格</h2>
+          <span class="unit-tag">单位 mm</span>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label class="field-label" for="thicknessInput">门板厚度</label>
+            <input type="text" id="thicknessInput" class="num-input num" value="18" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="offsetInput">
+              <span>进退量</span>
+              <span class="field-hint">+外 −内</span>
+            </label>
+            <input type="text" id="offsetInput" class="num-input num" value="0" title="默认 0 背面贴拾取面朝外长出厚度；内嵌可填 −厚度（如 -18）" />
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 覆盖与留缝 -->
+      <section class="section">
+        <div class="section-head">
+          <h2 class="section-title">覆盖与留缝</h2>
+          <button type="button" class="btn-link" id="toggleSplitGapBtn">横竖缝分设</button>
+        </div>
+
+        <div class="compass-row">
+          <!-- 盖板延伸罗盘 -->
+          <div class="compass-box">
+            <div class="compass-head">
+              <span>盖板延伸</span>
+              <label class="link-check" id="extLinkLabel">
+                <input type="checkbox" id="extLinkedCheck" checked />
+                <span>联动</span>
+              </label>
+            </div>
+            <div class="compass-grid">
+              <input type="text" id="extTop" class="num-input num compass-top" value="0" aria-label="上延伸" title="支持正负数与四则算式（+外扩 −内收）" />
+              <input type="text" id="extLeft" class="num-input num compass-left" value="0" aria-label="左延伸" />
+              <div class="compass-center compass-center-dot" aria-hidden="true"></div>
+              <input type="text" id="extRight" class="num-input num compass-right" value="0" aria-label="右延伸" />
+              <input type="text" id="extBottom" class="num-input num compass-bottom" value="0" aria-label="下延伸" />
+            </div>
+          </div>
+
+          <div class="compass-divider"></div>
+
+          <!-- 预留间隙罗盘 -->
+          <div class="compass-box">
+            <div class="compass-head">
+              <span>预留间隙</span>
+              <label class="link-check">
+                <input type="checkbox" id="gapLinkedCheck" checked />
+                <span>联动</span>
+              </label>
+            </div>
+            <div class="compass-grid">
+              <input type="text" id="gapTop" class="num-input num compass-top" value="2" aria-label="上预留间隙" />
+              <input type="text" id="gapLeft" class="num-input num compass-left" value="2" aria-label="左预留间隙" />
+              <input type="text" id="innerGapInput" class="num-input num compass-center compass-center-gap" value="2" aria-label="门间缝" title="门间缝（独立于四边联动）" />
+              <input type="text" id="gapRight" class="num-input num compass-right" value="2" aria-label="右预留间隙" />
+              <input type="text" id="gapBottom" class="num-input num compass-bottom" value="2" aria-label="下预留间隙" />
+            </div>
+          </div>
+        </div>
+
+        <div class="gap-legend" id="gapLegendRow">
+          <span><span class="blue-dot"></span>中间值为门间缝</span>
+          <span>支持四则算式</span>
+        </div>
+
+        <div class="split-gap-box" id="splitGapBox" style="display:none">
+          <div class="field">
+            <label class="field-label" for="hGapInput">横缝（扣高度）</label>
+            <input type="text" id="hGapInput" class="num-input num" value="2" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="vGapInput">竖缝（扣宽度）</label>
+            <input type="text" id="vGapInput" class="num-input num" value="2" />
+          </div>
+        </div>
+
+        <div class="cover-summary" id="coverSummary">
+          <span class="cover-dot"></span>
+          <span id="coverSummaryText" class="num">相对拾取面：四边各 −2 mm</span>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Right Workspace -->
+    <main class="workspace">
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <span class="toolbar-title">正面预览</span>
+          <span class="mode-pill" id="layoutModePill">2 列 × 1 行</span>
+          <span class="frame-badge num" id="frameSizeBadge"></span>
+        </div>
+        <div class="toolbar-right">
+          <button type="button" class="btn btn-icon" id="undoBtn" disabled title="撤销面板编辑 (Ctrl+Z)" aria-label="撤销">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+          </button>
+          <button type="button" class="btn btn-icon" id="redoBtn" disabled title="重做面板编辑 (Ctrl+Y)" aria-label="重做">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 14 5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>
+          </button>
+          <span class="v-sep"></span>
+          <div class="zoom-group">
+            <button type="button" id="zoomOutBtn" aria-label="缩小">−</button>
+            <span class="zoom-val num" id="zoomVal">100%</span>
+            <button type="button" id="zoomInBtn" aria-label="放大">+</button>
+            <button type="button" id="zoomFitBtn">适配</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Canvas Stage -->
+      <div class="canvas-stage" id="canvasStage">
+        <div class="toast-bar" id="toastBar" role="status" aria-live="polite"></div>
+
+        <div class="board-wrap" id="boardWrap">
+          <button type="button" class="select-all-btn" id="selectAllBtn">全选格子</button>
+          <div class="board-frame" id="boardFrame"></div>
+        </div>
+
+        <div class="stage-picked-badge num" id="stagePickedBadge">拾取面 900 × 720 mm</div>
+
+        <!-- Door Settings Popover -->
+        <div class="popover" id="doorPopover" role="dialog" aria-label="门扇设置">
+          <div class="popover-head">
+            <div>
+              <span class="popover-title">门扇设置</span>
+              <span class="popover-sub" id="popoverSub">第 1 行 · 第 1 列</span>
+            </div>
+            <button type="button" class="btn-close" id="popoverCloseBtn" aria-label="关闭门扇设置">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+          <div class="swing-cards" id="swingCards"></div>
+          <div class="popover-note">粗边为铰链侧，选择后只改这一扇。</div>
+          <div class="popover-dims">
+            <div class="field">
+              <label class="field-label" id="popWidthLabel" for="popWidthInput">宽度 (mm)</label>
+              <div class="dim-lock-group">
+                <input type="text" id="popWidthInput" class="num" />
+                <button type="button" class="lock-btn" id="popWidthLockBtn" aria-label="锁定宽度"></button>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label" id="popHeightLabel" for="popHeightInput">高度 (mm)</label>
+              <div class="dim-lock-group">
+                <input type="text" id="popHeightInput" class="num" />
+                <button type="button" class="lock-btn" id="popHeightLockBtn" aria-label="锁定高度"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Context Action Bar -->
+      <div class="context-bar" id="contextBar"></div>
+    </main>
+
+    <!-- Fixed Bottom Bar -->
+    <footer class="bottombar">
+      <div class="bottom-left">
+        <select class="preset-select" id="presetSelect" aria-label="选择配置">
+          <option value="">选择配置</option>
+        </select>
+        <button type="button" class="btn" id="savePresetBtn">保存配置</button>
+        <button type="button" class="btn btn-icon" id="morePresetBtn" title="删除自定义配置" aria-label="更多配置操作">⋯</button>
+      </div>
+
+      <div class="bottom-mid">
+        <span class="stats-text num" id="statsText">已布置 <strong>2</strong> 扇</span>
+      </div>
+
+      <div class="bottom-right">
+        <button type="button" class="btn btn-danger" id="cancelBtn" style="height:40px;padding:0 18px;font-size:14px">取消</button>
+        <button type="button" class="btn btn-primary" id="generateBtn">生成 2 扇</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Universal In-Page Modal -->
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <span class="modal-title" id="modalTitle">标题</span>
+        <button type="button" class="btn-close" id="modalCloseBtn" aria-label="关闭弹窗">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const EPS = 1e-4;
+      const SWINGS = [
+        { key: 'left', label: '左开' },
+        { key: 'right', label: '右开' },
+        { key: 'up', label: '上翻' },
+        { key: 'down', label: '下翻' }
+      ];
+
+      const BUILTIN_PRESETS = [
+        { name: '全盖 18mm', builtin: true, thickness: 18, offset: 0,   ext: { t: 18, b: 18, l: 18, r: 18 }, extLinked: true, gap: { t: 2, b: 2, l: 2, r: 2 }, gapLinked: true, splitGap: false, innerGap: 2, hGap: 2, vGap: 2 },
+        { name: '半盖 9mm',  builtin: true, thickness: 18, offset: 0,   ext: { t: 9,  b: 9,  l: 9,  r: 9  }, extLinked: true, gap: { t: 2, b: 2, l: 2, r: 2 }, gapLinked: true, splitGap: false, innerGap: 2, hGap: 2, vGap: 2 },
+        { name: '内嵌门板',  builtin: true, thickness: 18, offset: -18, ext: { t: 0,  b: 0,  l: 0,  r: 0  }, extLinked: true, gap: { t: 2, b: 2, l: 2, r: 2 }, gapLinked: true, splitGap: false, innerGap: 2, hGap: 2, vGap: 2 }
+      ];
+
+      // Safe Arithmetic Expression Evaluator (No eval)
+      function evalExpr(raw, baseVal) {
+        const str = String(raw ?? '').trim().replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
+        if (!str) return { ok: false, error: '请输入完整的数字或四则算式' };
+        let expr = str;
+        if (/^[+\-*/]/.test(str) && baseVal !== undefined && Number.isFinite(baseVal)) {
+          // Allow trailing append style like "+30" or "-2" when user appends directly
+          if (!/^-\d+(\.\d+)?$/.test(str)) {
+            expr = `(${baseVal})${str}`;
+          }
+        }
+        const tokens = [];
+        let i = 0;
+        while (i < expr.length) {
+          const ch = expr[i];
+          if (/\s/.test(ch)) { i++; continue; }
+          if (/[0-9.]/.test(ch)) {
+            let numStr = '';
+            let dotCount = 0;
+            while (i < expr.length && /[0-9.]/.test(expr[i])) {
+              if (expr[i] === '.') dotCount++;
+              numStr += expr[i++];
+            }
+            if (dotCount > 1 || numStr === '.') return { ok: false, error: '请输入完整的数字或四则算式' };
+            tokens.push({ type: 'num', val: parseFloat(numStr) });
+          } else if ('+-*/()'.includes(ch)) {
+            tokens.push({ type: 'op', val: ch });
+            i++;
+          } else {
+            return { ok: false, error: '请输入完整的数字或四则算式' };
+          }
+        }
+        let pos = 0;
+        function parseAdd() {
+          let left = parseMul();
+          while (pos < tokens.length && tokens[pos].type === 'op' && (tokens[pos].val === '+' || tokens[pos].val === '-')) {
+            const op = tokens[pos++].val;
+            const right = parseMul();
+            left = op === '+' ? left + right : left - right;
+          }
+          return left;
+        }
+        function parseMul() {
+          let left = parseUnary();
+          while (pos < tokens.length && tokens[pos].type === 'op' && (tokens[pos].val === '*' || tokens[pos].val === '/')) {
+            const op = tokens[pos++].val;
+            const right = parseUnary();
+            if (op === '/') {
+              if (Math.abs(right) < 1e-12) throw new Error('除数不能为零');
+              left /= right;
+            } else {
+              left *= right;
+            }
+          }
+          return left;
+        }
+        function parseUnary() {
+          if (pos < tokens.length && tokens[pos].type === 'op' && (tokens[pos].val === '+' || tokens[pos].val === '-')) {
+            const op = tokens[pos++].val;
+            const val = parseUnary();
+            return op === '-' ? -val : val;
+          }
+          return parsePrimary();
+        }
+        function parsePrimary() {
+          if (pos >= tokens.length) throw new Error('请输入完整的数字或四则算式');
+          const t = tokens[pos++];
+          if (t.type === 'num') return t.val;
+          if (t.type === 'op' && t.val === '(') {
+            const val = parseAdd();
+            if (pos >= tokens.length || tokens[pos].val !== ')') throw new Error('请输入完整的数字或四则算式');
+            pos++;
+            return val;
+          }
+          throw new Error('请输入完整的数字或四则算式');
+        }
+        try {
+          const val = parseAdd();
+          if (pos !== tokens.length || !Number.isFinite(val)) {
+            return { ok: false, error: '请输入完整的数字或四则算式' };
+          }
+          return { ok: true, value: val };
+        } catch (err) {
+          return { ok: false, error: err.message || '请输入完整的数字或四则算式' };
+        }
+      }
+
+      function fmtDim(val, isWidth = false) {
+        if (!Number.isFinite(val)) return '0';
+        const rounded4 = Math.round(val * 10000) / 10000;
+        const isRepeating = Math.abs(val * 1000 - Math.round(val * 1000)) > 1e-3 && Math.abs(val * 10000 - Math.round(val * 10000)) > 1e-2;
+        if (isRepeating) return '≈' + val.toFixed(3);
+        const s = String(rounded4);
+        if (isWidth && !s.includes('.')) return s + '.0';
+        return s;
+      }
+
+      function fmtCompact(val) {
+        const r = Math.round(val * 100) / 100;
+        return String(r);
+      }
+
+      function indexToLabel(idx) {
+        const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        if (idx < 26) return letters[idx];
+        return letters[Math.floor(idx / 26) - 1] + letters[idx % 26];
+      }
+
+      function cloneState(s) {
+        return JSON.parse(JSON.stringify(s));
+      }
+
+      // Application State
+      let customPresets = [];
+      let undoStack = [];
+      let redoStack = [];
+      let openInlineMenu = null; // 'batchSwing' | null
+      let popoverCellId = null;
+      let widthOptPreview = null; // { candidates, colIndices }
+      let conflictCellIds = [];
+      let affectedCellIds = [];
+      let zoom = 1;
+      let panX = 0;
+      let panY = 0;
+      let suppressNextStageClick = false;
+      let toastTimer = null;
+
+      function createDefaultState(rangeW = 900, rangeH = 720, pickTool = 'face') {
+        const s = {
+          range: { w: rangeW, h: rangeH },
+          pickTool,
+          cols: 2,
+          rows: 1,
+          topClearance: 0,
+          bottomClearance: 0,
+          thickness: 18,
+          offset: 0,
+          ext: { t: 0, b: 0, l: 0, r: 0 },
+          extLinked: true,
+          gap: { t: 2, b: 2, l: 2, r: 2 },
+          gapLinked: true,
+          splitGap: false,
+          innerGap: 2,
+          hGap: 2,
+          vGap: 2,
+          cells: [],
+          locks: [], // { id, axis: 'w'|'h', cellIds: [...], value }
+          selectedIds: [],
+          nextId: 1,
+          activePreset: '',
+          presetModified: false
+        };
+        buildGridCells(s);
+        return s;
+      }
+
+      let state = createDefaultState(900, 720, 'face');
+
+      function getVGap(s = state) {
+        return s.splitGap ? s.vGap : s.innerGap;
+      }
+      function getHGap(s = state) {
+        return s.splitGap ? s.hGap : s.innerGap;
+      }
+
+      function computeFrame(s = state) {
+        if (s.topClearance + s.bottomClearance >= s.range.h - EPS) {
+          return { ok: false, error: '上下留空之和须小于拾取高度' };
+        }
+        const ext = s.ext;
+        const w = s.range.w + ext.l + ext.r - s.gap.l - s.gap.r;
+        const h = s.range.h - s.topClearance - s.bottomClearance + ext.t + ext.b - s.gap.t - s.gap.b;
+        if (w <= EPS || h <= EPS) {
+          return { ok: false, error: '成品外包宽高须为正，请检查留空、延伸与预留间隙' };
+        }
+        return { ok: true, w, h, ext };
+      }
+
+      function buildGridCells(s) {
+        const frame = computeFrame(s);
+        if (!frame.ok) return frame;
+        const vg = getVGap(s);
+        const hg = getHGap(s);
+        const netW = frame.w - vg * (s.cols - 1);
+        const netH = frame.h - hg * (s.rows - 1);
+        if (netW <= EPS || netH <= EPS) {
+          return { ok: false, error: '扣除留缝后剩余尺寸须为正' };
+        }
+        const colW = netW / s.cols;
+        const rowH = netH / s.rows;
+        s.cells = [];
+        s.locks = [];
+        let id = 1;
+        // Row 0 is top visually in preview, y=0 at top for easy DOM layout
+        for (let r = 0; r < s.rows; r++) {
+          for (let c = 0; c < s.cols; c++) {
+            s.cells.push({
+              id: id++,
+              label: indexToLabel(id - 2),
+              row: r,
+              col: c,
+              x: c * (colW + vg),
+              y: r * (rowH + hg),
+              w: colW,
+              h: rowH,
+              swing: c % 2 === 0 ? 'left' : 'right'
+            });
+          }
+        }
+        s.nextId = id;
+        return { ok: true };
+      }
+
+      function reflowCellsToFrame(s, prevFrame, nextFrame) {
+        const vg = getVGap(s);
+        const hg = getHGap(s);
+        const colWidths = [];
+        for (let c = 0; c < s.cols; c++) {
+          const cell = s.cells.find(x => x.col === c);
+          colWidths.push(cell ? cell.w : 100);
+        }
+        const rowHeights = [];
+        for (let r = 0; r < s.rows; r++) {
+          const cell = s.cells.find(x => x.row === r);
+          rowHeights.push(cell ? cell.h : 100);
+        }
+        const resW = solveAxisDistribution(colWidths, nextFrame.w - vg * (s.cols - 1), s.locks, 'w', s.cells, 'col');
+        if (!resW.ok) return resW;
+        const resH = solveAxisDistribution(rowHeights, nextFrame.h - hg * (s.rows - 1), s.locks, 'h', s.cells, 'row');
+        if (!resH.ok) return resH;
+
+        let curY = 0;
+        for (let r = 0; r < s.rows; r++) {
+          let curX = 0;
+          for (let c = 0; c < s.cols; c++) {
+            const cell = s.cells.find(x => x.row === r && x.col === c);
+            if (cell) {
+              cell.x = curX;
+              cell.y = curY;
+              cell.w = resW.values[c];
+              cell.h = resH.values[r];
+            }
+            curX += resW.values[c] + vg;
+          }
+          curY += resH.values[r] + hg;
+        }
+        return { ok: true };
+      }
+
+      function solveAxisDistribution(currentVals, targetNet, locks, axis, cells, groupKey) {
+        const n = currentVals.length;
+        const lockedMap = new Map();
+        let lockedSum = 0;
+        for (let i = 0; i < n; i++) {
+          const groupCellIds = cells.filter(c => c[groupKey] === i).map(c => c.id);
+          const lock = locks.find(l => l.axis === axis && l.cellIds.some(id => groupCellIds.includes(id)));
+          if (lock) {
+            lockedMap.set(i, lock.value);
+            lockedSum += lock.value;
+          }
+        }
+        const freeIndices = [];
+        let freeCurrentSum = 0;
+        for (let i = 0; i < n; i++) {
+          if (!lockedMap.has(i)) {
+            freeIndices.push(i);
+            freeCurrentSum += currentVals[i];
+          }
+        }
+        const rem = targetNet - lockedSum;
+        if (freeIndices.length === 0) {
+          if (Math.abs(rem) > 0.05) {
+            return {
+              ok: false,
+              error: `尺寸与已有锁冲突，相差 ${fmtCompact(Math.abs(rem))} mm`,
+              conflictIds: cells.map(c => c.id)
+            };
+          }
+          return { ok: true, values: currentVals.map((_, i) => lockedMap.get(i)) };
+        }
+        if (rem <= EPS) {
+          return {
+            ok: false,
+            error: `扣除留缝和锁定尺寸后剩余空间不足，相差 ${fmtCompact(Math.abs(rem) + 1)} mm`,
+            conflictIds: cells.map(c => c.id)
+          };
+        }
+        const out = new Array(n);
+        for (let i = 0; i < n; i++) {
+          if (lockedMap.has(i)) {
+            out[i] = lockedMap.get(i);
+          } else {
+            const ratio = freeCurrentSum > EPS ? currentVals[i] / freeCurrentSum : 1 / freeIndices.length;
+            out[i] = rem * ratio;
+          }
+        }
+        return { ok: true, values: out };
+      }
+
+      // History Helpers
+      function pushUndo(snapshot) {
+        undoStack.push(snapshot);
+        if (undoStack.length > 60) undoStack.shift();
+        redoStack = [];
+      }
+
+      function commitChange(mutator, toastMsg = null) {
+        const snap = cloneState(state);
+        const res = mutator(state);
+        if (res && res.ok === false) {
+          state = snap;
+          conflictCellIds = res.conflictIds || [];
+          showToast(res.error || '操作不成立，已保留原布局', 'error');
+          render();
+          return false;
+        }
+        conflictCellIds = [];
+        widthOptPreview = null;
+        openInlineMenu = null;
+        pushUndo(snap);
+        if (toastMsg) showToast(toastMsg, 'info');
+        else hideToast();
+        render();
+        return true;
+      }
+
+      function undo() {
+        if (!undoStack.length) return;
+        redoStack.push(cloneState(state));
+        state = undoStack.pop();
+        popoverCellId = null;
+        widthOptPreview = null;
+        conflictCellIds = [];
+        showToast('已撤销上一步面板编辑', 'info');
+        render();
+      }
+
+      function redo() {
+        if (!redoStack.length) return;
+        undoStack.push(cloneState(state));
+        state = redoStack.pop();
+        popoverCellId = null;
+        widthOptPreview = null;
+        conflictCellIds = [];
+        showToast('已重做面板编辑', 'info');
+        render();
+      }
+
+      // Toast
+      function showToast(msg, type = 'info') {
+        const el = document.getElementById('toastBar');
+        el.textContent = msg;
+        el.className = 'toast-bar visible' + (type === 'error' ? ' error' : type === 'success' ? ' success' : '');
+        clearTimeout(toastTimer);
+        if (type !== 'error') {
+          toastTimer = setTimeout(() => {
+            el.classList.remove('visible');
+          }, 3200);
+        }
+      }
+
+      function hideToast() {
+        const el = document.getElementById('toastBar');
+        el.classList.remove('visible');
+      }
+
+      // Half-mm Width Optimization Detection (Grid equal columns)
+      function getWidthOptCandidate() {
+        if (state.cols < 2) return null;
+        const vg = getVGap();
+        const frame = computeFrame();
+        if (!frame.ok) return null;
+        // Check unlocked columns that are currently equal
+        const freeCols = [];
+        let lockedSum = 0;
+        for (let c = 0; c < state.cols; c++) {
+          const ids = state.cells.filter(x => x.col === c).map(x => x.id);
+          const lock = state.locks.find(l => l.axis === 'w' && l.cellIds.some(id => ids.includes(id)));
+          if (lock) lockedSum += lock.value;
+          else freeCols.push(c);
+        }
+        if (freeCols.length < 2) return null;
+        const net = frame.w - vg * (state.cols - 1) - lockedSum;
+        const eqW = net / freeCols.length;
+        // Ensure currently equal
+        for (const c of freeCols) {
+          const cell = state.cells.find(x => x.col === c);
+          if (!cell || Math.abs(cell.w - eqW) > 0.02) return null;
+        }
+        // Check if already a multiple of 0.5
+        if (Math.abs(eqW * 2 - Math.round(eqW * 2)) < 1e-4) return null;
+        // Check if total net is a multiple of 0.5
+        const halfUnits = net * 2;
+        if (Math.abs(halfUnits - Math.round(halfUnits)) > 1e-3) return null;
+        const totalHalf = Math.round(halfUnits);
+        const baseHalf = Math.floor(totalHalf / freeCols.length);
+        const rem = totalHalf - baseHalf * freeCols.length;
+        if (rem === 0 || baseHalf <= 0) return null;
+        // Symmetric distribution: center or mirrored outer, odd favors right/center
+        const vals = new Array(freeCols.length).fill(baseHalf / 2);
+        let left = 0, right = freeCols.length - 1;
+        let remLeft = rem;
+        if (freeCols.length === 3 && rem === 2) {
+          vals[0] += 0.5; vals[2] += 0.5;
+        } else if (freeCols.length === 4 && rem === 2) {
+          vals[1] += 0.5; vals[2] += 0.5;
+        } else {
+          // Pair from right/center
+          if (remLeft % 2 === 1) {
+            const mid = Math.floor(freeCols.length / 2);
+            vals[mid] += 0.5;
+            remLeft--;
+          }
+          while (remLeft >= 2 && left < right) {
+            vals[left] += 0.5;
+            vals[right] += 0.5;
+            left++; right--;
+            remLeft -= 2;
+          }
+        }
+        return {
+          freeCols,
+          current: eqW,
+          suggested: vals
+        };
+      }
+
+      function evaluatePair(selectedIds) {
+        if (selectedIds.length !== 2) return null;
+        const [a, b] = selectedIds.map(id => state.cells.find(c => c.id === id));
+        if (!a || !b) return null;
+        const [left, right] = a.x < b.x ? [a, b] : [b, a];
+        const vg = getVGap();
+        const alignedY = Math.abs(left.y - right.y) < 0.3 && Math.abs(left.h - right.h) < 0.3;
+        const adjacent = Math.abs((right.x - (left.x + left.w)) - vg) < 0.3;
+        if (!alignedY || !adjacent) return null;
+        return { left, right };
+      }
+
+      // SVG Helpers
+      function lockSvg(locked) {
+        if (locked) {
+          return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+        }
+        return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.4-2"/></svg>`;
+      }
+
+      function swingCardSvg(dir) {
+        // Thick bar on hinge side + dashed V lines
+        const bars = {
+          left:  `<line x1="5" y1="4" x2="5" y2="28" stroke="currentColor" stroke-width="3.5"/><path d="M27 5 L6 16 L27 27" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="3 2"/>`,
+          right: `<line x1="27" y1="4" x2="27" y2="28" stroke="currentColor" stroke-width="3.5"/><path d="M5 5 L26 16 L5 27" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="3 2"/>`,
+          up:    `<line x1="4" y1="5" x2="28" y2="5" stroke="currentColor" stroke-width="3.5"/><path d="M5 27 L16 6 L27 27" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="3 2"/>`,
+          down:  `<line x1="4" y1="27" x2="28" y2="27" stroke="currentColor" stroke-width="3.5"/><path d="M5 5 L16 26 L27 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="3 2"/>`
+        };
+        return `<svg width="32" height="32" viewBox="0 0 32 32"><rect x="4" y="4" width="24" height="24" rx="2" fill="none" stroke="currentColor" stroke-width="1.3" opacity="0.45"/>${bars[dir]}</svg>`;
+      }
+
+      function doorMarkSvg(swing, selected, pxW, pxH) {
+        const stroke = '#111827';
+        const w = Math.max(10, Math.round(pxW || 100));
+        const h = Math.max(10, Math.round(pxH || 100));
+        const paths = {
+          left:  `<path d="M ${w} 0 L 0 ${h / 2} L ${w} ${h}" />`,
+          right: `<path d="M 0 0 L ${w} ${h / 2} L 0 ${h}" />`,
+          up:    `<path d="M 0 ${h} L ${w / 2} 0 L ${w} ${h}" />`,
+          down:  `<path d="M 0 0 L ${w / 2} ${h} L ${w} 0" />`
+        };
+        return `<svg class="cell-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><g fill="none" stroke="${stroke}" stroke-width="1.4" stroke-dasharray="6 4" opacity="0.82">${paths[swing]}</g></svg>`;
+      }
+
+      // Render Everything
+      function render() {
+        renderTopbar();
+        renderSidebar();
+        renderToolbar();
+        renderCanvas();
+        renderPopover();
+        renderContextBar();
+        renderBottomBar();
+      }
+
+      function renderTopbar() {
+        const sizeLabel = `${fmtCompact(state.range.w)} × ${fmtCompact(state.range.h)} mm`;
+        const stageBadge = document.getElementById('stagePickedBadge');
+        if (stageBadge) stageBadge.textContent = `拾取面 ${sizeLabel}`;
+        document.getElementById('pickFaceBtn').classList.toggle('active', state.pickTool === 'face');
+        document.getElementById('pickDiagBtn').classList.toggle('active', state.pickTool === 'diag');
+        document.getElementById('pick3PtBtn').classList.toggle('active', state.pickTool === 'three_point');
+      }
+
+      function renderSidebar() {
+        document.getElementById('colsInput').value = state.cols;
+        document.getElementById('rowsInput').value = state.rows;
+        document.getElementById('colsDecBtn').disabled = state.cols <= 1;
+        document.getElementById('rowsDecBtn').disabled = state.rows <= 1;
+        document.getElementById('topClearanceInput').value = fmtCompact(state.topClearance);
+        document.getElementById('bottomClearanceInput').value = fmtCompact(state.bottomClearance);
+
+        document.getElementById('thicknessInput').value = fmtCompact(state.thickness);
+        document.getElementById('offsetInput').value = fmtCompact(state.offset);
+
+        const extVals = state.ext;
+        ['Top', 'Bottom', 'Left', 'Right'].forEach((dir, idx) => {
+          const k = ['t', 'b', 'l', 'r'][idx];
+          const el = document.getElementById('ext' + dir);
+          el.value = fmtCompact(extVals[k]);
+        });
+        document.getElementById('extLinkedCheck').checked = state.extLinked;
+
+        ['Top', 'Bottom', 'Left', 'Right'].forEach((dir, idx) => {
+          const k = ['t', 'b', 'l', 'r'][idx];
+          document.getElementById('gap' + dir).value = fmtCompact(state.gap[k]);
+        });
+        document.getElementById('gapLinkedCheck').checked = state.gapLinked;
+
+        const innerGapEl = document.getElementById('innerGapInput');
+        const splitBox = document.getElementById('splitGapBox');
+        const toggleBtn = document.getElementById('toggleSplitGapBtn');
+        const legendRow = document.getElementById('gapLegendRow');
+        if (state.splitGap) {
+          innerGapEl.style.visibility = 'hidden';
+          splitBox.style.display = 'grid';
+          legendRow.style.display = 'none';
+          toggleBtn.textContent = '恢复共用';
+          document.getElementById('hGapInput').value = fmtCompact(state.hGap);
+          document.getElementById('vGapInput').value = fmtCompact(state.vGap);
+        } else {
+          innerGapEl.style.visibility = 'visible';
+          innerGapEl.value = fmtCompact(state.innerGap);
+          splitBox.style.display = 'none';
+          legendRow.style.display = 'flex';
+          toggleBtn.textContent = '横竖缝分设';
+        }
+
+        // Cover Summary Readout
+        const fmtSigned = (v) => (v > EPS ? '+' + fmtCompact(v) : fmtCompact(v));
+        const cTop = extVals.t - state.gap.t;
+        const cBot = extVals.b - state.gap.b;
+        const cLeft = extVals.l - state.gap.l;
+        const cRight = extVals.r - state.gap.r;
+        const allSame = Math.abs(cTop - cBot) < EPS && Math.abs(cTop - cLeft) < EPS && Math.abs(cTop - cRight) < EPS;
+        const summary = allSame
+          ? `相对拾取面：四边各 ${fmtSigned(cTop)} mm`
+          : `相对拾取面：上 ${fmtSigned(cTop)} / 下 ${fmtSigned(cBot)} / 左 ${fmtSigned(cLeft)} / 右 ${fmtSigned(cRight)} mm`;
+        document.getElementById('coverSummaryText').textContent = summary;
+      }
+
+      function renderToolbar() {
+        const pill = document.getElementById('layoutModePill');
+        const badge = document.getElementById('frameSizeBadge');
+        const frame = computeFrame();
+        pill.textContent = `${state.cols} 列 × ${state.rows} 行`;
+        pill.className = 'mode-pill';
+        badge.textContent = frame.ok
+          ? `成品外包 ${fmtCompact(frame.w)} × ${fmtCompact(frame.h)} mm`
+          : '';
+        document.getElementById('undoBtn').disabled = undoStack.length === 0;
+        document.getElementById('redoBtn').disabled = redoStack.length === 0;
+        document.getElementById('zoomVal').textContent = `${Math.round(zoom * 100)}%`;
+      }
+
+      function renderCanvas() {
+        const stage = document.getElementById('canvasStage');
+        const board = document.getElementById('boardFrame');
+        const frame = computeFrame();
+        if (!frame.ok) return;
+
+        // Calculate scale to fit stage nicely
+        const availW = Math.max(260, stage.clientWidth - 180);
+        const availH = Math.max(220, stage.clientHeight - 130);
+        const baseScale = Math.min(availW / frame.w, availH / frame.h, 0.72);
+        const scale = Math.max(0.12, baseScale * zoom);
+
+        const boardW = Math.round(frame.w * scale);
+        const boardH = Math.round(frame.h * scale);
+        board.style.width = boardW + 'px';
+        board.style.height = boardH + 'px';
+        board.innerHTML = '';
+
+        const wrap = document.getElementById('boardWrap');
+        wrap.style.transform = `translate(${panX}px, ${panY}px)`;
+
+        // Render subtle dashed underlay representing the originally picked rectangle
+        const underlayX = (frame.ext.l - state.gap.l) * scale;
+        const underlayY = (frame.ext.t - state.gap.t - state.topClearance) * scale;
+        const underlayW = state.range.w * scale;
+        const underlayH = state.range.h * scale;
+
+        const underlay = document.createElement('div');
+        underlay.className = 'picked-underlay';
+        underlay.style.left = underlayX + 'px';
+        underlay.style.top = underlayY + 'px';
+        underlay.style.width = underlayW + 'px';
+        underlay.style.height = underlayH + 'px';
+        board.appendChild(underlay);
+
+        const underlayOutline = document.createElement('div');
+        underlayOutline.className = 'picked-underlay-outline';
+        underlayOutline.style.left = underlayX + 'px';
+        underlayOutline.style.top = underlayY + 'px';
+        underlayOutline.style.width = underlayW + 'px';
+        underlayOutline.style.height = underlayH + 'px';
+        underlayOutline.innerHTML = `
+          <span class="picked-node" style="left:0;top:0"></span>
+          <span class="picked-node" style="left:100%;top:0"></span>
+          <span class="picked-node" style="left:100%;top:100%"></span>
+          <span class="picked-node" style="left:0;top:100%"></span>
+        `;
+        board.appendChild(underlayOutline);
+
+        // Render Grid Headers (Cols & Rows)
+        for (let c = 0; c < state.cols; c++) {
+          const cell = state.cells.find(x => x.col === c);
+          if (!cell) continue;
+          const colIds = state.cells.filter(x => x.col === c).map(x => x.id);
+          const lock = state.locks.find(l => l.axis === 'w' && l.cellIds.some(id => colIds.includes(id)));
+          const hdr = document.createElement('div');
+          hdr.className = 'col-header';
+          hdr.style.left = (cell.x * scale) + 'px';
+          hdr.style.width = (cell.w * scale) + 'px';
+          hdr.innerHTML = `
+            <button type="button" class="index-pill" data-select-col="${c}">第 ${c + 1} 列</button>
+            <div class="dim-chip ${lock ? 'locked' : ''}">
+              <input type="text" class="num" value="${fmtDim(cell.w, true)}" data-col-dim="${c}" aria-label="第 ${c + 1} 列宽度" />
+              <button type="button" class="lock-btn ${lock ? 'locked' : ''}" data-col-lock="${c}" title="${lock ? '解锁列宽' : '锁定列宽'}">${lockSvg(!!lock)}</button>
+            </div>
+          `;
+          board.appendChild(hdr);
+        }
+
+        for (let r = 0; r < state.rows; r++) {
+          const cell = state.cells.find(x => x.row === r);
+          if (!cell) continue;
+          const rowIds = state.cells.filter(x => x.row === r).map(x => x.id);
+          const lock = state.locks.find(l => l.axis === 'h' && l.cellIds.some(id => rowIds.includes(id)));
+          const hdr = document.createElement('div');
+          hdr.className = 'row-header';
+          hdr.style.top = (cell.y * scale) + 'px';
+          hdr.style.height = (cell.h * scale) + 'px';
+          hdr.innerHTML = `
+            <button type="button" class="index-pill" data-select-row="${r}">第 ${r + 1} 行</button>
+            <div class="dim-chip ${lock ? 'locked' : ''}">
+              <input type="text" class="num" value="${fmtDim(cell.h)}" data-row-dim="${r}" aria-label="第 ${r + 1} 行高度" />
+              <button type="button" class="lock-btn ${lock ? 'locked' : ''}" data-row-lock="${r}" title="${lock ? '解锁行高' : '锁定行高'}">${lockSvg(!!lock)}</button>
+            </div>
+          `;
+          board.appendChild(hdr);
+        }
+
+        // Render Cells
+        for (const cell of state.cells) {
+          const isSelected = state.selectedIds.includes(cell.id);
+          const isConflict = conflictCellIds.includes(cell.id);
+          const isAffected = affectedCellIds.includes(cell.id);
+
+          const pxX = cell.x * scale;
+          const pxY = cell.y * scale;
+          const pxW = cell.w * scale;
+          const pxH = cell.h * scale;
+
+          const div = document.createElement('div');
+          div.className = 'cell' +
+            (isSelected ? ' selected' : '') +
+            (isAffected ? ' affected' : '') +
+            (isConflict ? ' conflict' : '');
+          div.style.left = pxX + 'px';
+          div.style.top = pxY + 'px';
+          div.style.width = pxW + 'px';
+          div.style.height = pxH + 'px';
+          div.dataset.cellId = String(cell.id);
+
+          const wLock = state.locks.find(l => l.axis === 'w' && l.cellIds.includes(cell.id));
+          const hLock = state.locks.find(l => l.axis === 'h' && l.cellIds.includes(cell.id));
+          const lockText = [wLock ? '宽锁' : '', hLock ? '高锁' : ''].filter(Boolean).join('·');
+
+          const swingObj = SWINGS.find(s => s.key === cell.swing) || SWINGS[0];
+          let inner = `<span class="cell-label">${cell.label}</span>`;
+          if (isSelected && pxW > 46 && pxH > 46) {
+            inner += `<span class="cell-check"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span>`;
+          }
+          inner += doorMarkSvg(cell.swing, isSelected, pxW, pxH);
+          if (pxW >= 68 && pxH >= 48) {
+            inner += `<button type="button" class="swing-pill" data-open-popover="${cell.id}">${swingObj.label} ▾</button>`;
+          }
+          if (lockText && pxW >= 95 && pxH >= 56) {
+            inner += `<span class="cell-lock-badge">${lockText}</span>`;
+          }
+
+          div.innerHTML = inner;
+          board.appendChild(div);
+        }
+
+        bindCanvasEvents(board);
+      }
+
+      function bindCanvasEvents(board) {
+        board.querySelectorAll('[data-select-col]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const c = parseInt(btn.dataset.selectCol, 10);
+            state.selectedIds = state.cells.filter(x => x.col === c).map(x => x.id);
+            popoverCellId = null;
+            render();
+          });
+        });
+
+        board.querySelectorAll('[data-select-row]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const r = parseInt(btn.dataset.selectRow, 10);
+            state.selectedIds = state.cells.filter(x => x.row === r).map(x => x.id);
+            popoverCellId = null;
+            render();
+          });
+        });
+
+        board.querySelectorAll('[data-col-dim]').forEach(input => {
+          const c = parseInt(input.dataset.colDim, 10);
+          input.addEventListener('focus', () => {
+            affectedCellIds = state.cells.filter(x => x.col === c || x.col === Math.min(state.cols - 1, c + 1)).map(x => x.id);
+          });
+          input.addEventListener('blur', () => {
+            affectedCellIds = [];
+            applyColDimChange(c, input.value);
+          });
+          input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') input.blur();
+            if (e.key === 'Escape') { e.stopPropagation(); render(); }
+          });
+        });
+
+        board.querySelectorAll('[data-row-dim]').forEach(input => {
+          const r = parseInt(input.dataset.rowDim, 10);
+          input.addEventListener('blur', () => applyRowDimChange(r, input.value));
+          input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') input.blur();
+            if (e.key === 'Escape') { e.stopPropagation(); render(); }
+          });
+        });
+
+        board.querySelectorAll('[data-col-lock]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const c = parseInt(btn.dataset.colLock, 10);
+            toggleAxisLock('w', state.cells.filter(x => x.col === c).map(x => x.id));
+          });
+        });
+
+        board.querySelectorAll('[data-row-lock]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const r = parseInt(btn.dataset.rowLock, 10);
+            toggleAxisLock('h', state.cells.filter(x => x.row === r).map(x => x.id));
+          });
+        });
+
+        board.querySelectorAll('[data-open-popover]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const id = parseInt(btn.dataset.openPopover, 10);
+            state.selectedIds = [id];
+            popoverCellId = id;
+            openInlineMenu = null;
+            render();
+          });
+        });
+
+        board.querySelectorAll('.cell[data-cell-id]').forEach(el => {
+          const id = parseInt(el.dataset.cellId, 10);
+          el.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (suppressNextStageClick) { suppressNextStageClick = false; return; }
+            openInlineMenu = null;
+            if (e.ctrlKey || e.metaKey) {
+              if (state.selectedIds.includes(id)) {
+                state.selectedIds = state.selectedIds.filter(x => x !== id);
+              } else {
+                state.selectedIds = [...state.selectedIds, id];
+              }
+              popoverCellId = null;
+            } else {
+              state.selectedIds = [id];
+              if (popoverCellId && popoverCellId !== id) popoverCellId = null;
+            }
+            render();
+          });
+          el.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            const cell = state.cells.find(x => x.id === id);
+            if (!cell) return;
+            state.selectedIds = [id];
+            popoverCellId = id;
+            render();
+          });
+        });
+      }
+
+      function applyColDimChange(colIdx, raw) {
+        const cell = state.cells.find(x => x.col === colIdx);
+        if (!cell) return;
+        const parsed = evalExpr(raw, cell.w);
+        if (!parsed.ok) {
+          showToast(parsed.error, 'error');
+          render();
+          return;
+        }
+        const targetW = parsed.value;
+        if (targetW <= EPS) {
+          showToast('门板宽度必须为正数', 'error');
+          render();
+          return;
+        }
+        if (Math.abs(targetW - cell.w) < EPS) { render(); return; }
+        const candidates = [];
+        if (colIdx < state.cols - 1) candidates.push(colIdx + 1);
+        if (colIdx > 0) candidates.push(colIdx - 1);
+        if (candidates.length === 0) {
+          showToast('外边固定，当前整组宽度不可直接调整', 'error');
+          render();
+          return;
+        }
+        commitChange((s) => {
+          const delta = targetW - cell.w;
+          let chosenIdx = -1;
+          let lastError = null;
+          for (const nIdx of candidates) {
+            const nCell = s.cells.find(x => x.col === nIdx);
+            const nIds = s.cells.filter(x => x.col === nIdx).map(x => x.id);
+            const nLock = s.locks.find(l => l.axis === 'w' && l.cellIds.some(id => nIds.includes(id)));
+            if (nLock) {
+              lastError = { ok: false, error: `尺寸与相邻列锁（${fmtDim(nLock.value, true)} mm）冲突，相差 ${fmtCompact(Math.abs(delta))} mm`, conflictIds: nLock.cellIds };
+              continue;
+            }
+            if (nCell.w - delta <= EPS) {
+              lastError = { ok: false, error: '相邻列宽度不足，请调整目标宽度', conflictIds: nIds };
+              continue;
+            }
+            chosenIdx = nIdx;
+            break;
+          }
+          if (chosenIdx < 0) return lastError;
+
+          const selfIds = s.cells.filter(x => x.col === colIdx).map(x => x.id);
+          const selfLock = s.locks.find(l => l.axis === 'w' && l.cellIds.some(id => selfIds.includes(id)));
+          if (selfLock) selfLock.value = targetW;
+
+          const vg = getVGap(s);
+          const colWidths = [];
+          for (let c = 0; c < s.cols; c++) {
+            const c0 = s.cells.find(x => x.col === c);
+            if (c === colIdx) colWidths.push(targetW);
+            else if (c === chosenIdx) colWidths.push(c0.w - delta);
+            else colWidths.push(c0.w);
+          }
+          let curX = 0;
+          for (let c = 0; c < s.cols; c++) {
+            s.cells.filter(x => x.col === c).forEach(x => {
+              x.x = curX;
+              x.w = colWidths[c];
+            });
+            curX += colWidths[c] + vg;
+          }
+          return { ok: true };
+        });
+      }
+
+      function applyRowDimChange(rowIdx, raw) {
+        const cell = state.cells.find(x => x.row === rowIdx);
+        if (!cell) return;
+        const parsed = evalExpr(raw, cell.h);
+        if (!parsed.ok) {
+          showToast(parsed.error, 'error');
+          render();
+          return;
+        }
+        const targetH = parsed.value;
+        if (targetH <= EPS) {
+          showToast('门板高度必须为正数', 'error');
+          render();
+          return;
+        }
+        if (Math.abs(targetH - cell.h) < EPS) { render(); return; }
+        const candidates = [];
+        if (rowIdx < state.rows - 1) candidates.push(rowIdx + 1);
+        if (rowIdx > 0) candidates.push(rowIdx - 1);
+        if (candidates.length === 0) {
+          showToast('外边固定，当前整组高度不可直接调整', 'error');
+          render();
+          return;
+        }
+        commitChange((s) => {
+          const delta = targetH - cell.h;
+          let chosenIdx = -1;
+          let lastError = null;
+          for (const nIdx of candidates) {
+            const nCell = s.cells.find(x => x.row === nIdx);
+            const nIds = s.cells.filter(x => x.row === nIdx).map(x => x.id);
+            const nLock = s.locks.find(l => l.axis === 'h' && l.cellIds.some(id => nIds.includes(id)));
+            if (nLock) {
+              lastError = { ok: false, error: `尺寸与相邻行锁（${fmtDim(nLock.value)} mm）冲突，相差 ${fmtCompact(Math.abs(delta))} mm`, conflictIds: nLock.cellIds };
+              continue;
+            }
+            if (nCell.h - delta <= EPS) {
+              lastError = { ok: false, error: '相邻行高度不足，请调整目标高度', conflictIds: nIds };
+              continue;
+            }
+            chosenIdx = nIdx;
+            break;
+          }
+          if (chosenIdx < 0) return lastError;
+
+          const selfIds = s.cells.filter(x => x.row === rowIdx).map(x => x.id);
+          const selfLock = s.locks.find(l => l.axis === 'h' && l.cellIds.some(id => selfIds.includes(id)));
+          if (selfLock) selfLock.value = targetH;
+
+          const hg = getHGap(s);
+          const rowHeights = [];
+          for (let r = 0; r < s.rows; r++) {
+            const r0 = s.cells.find(x => x.row === r);
+            if (r === rowIdx) rowHeights.push(targetH);
+            else if (r === chosenIdx) rowHeights.push(r0.h - delta);
+            else rowHeights.push(r0.h);
+          }
+          let curY = 0;
+          for (let r = 0; r < s.rows; r++) {
+            s.cells.filter(x => x.row === r).forEach(x => {
+              x.y = curY;
+              x.h = rowHeights[r];
+            });
+            curY += rowHeights[r] + hg;
+          }
+          return { ok: true };
+        });
+      }
+
+      function applyCellDimInPopover(cellId, axis, raw) {
+        const cell = state.cells.find(x => x.id === cellId);
+        if (!cell) return;
+        if (axis === 'w') applyColDimChange(cell.col, raw);
+        else applyRowDimChange(cell.row, raw);
+      }
+
+      function toggleAxisLock(axis, cellIds) {
+        commitChange((s) => {
+          const idx = s.locks.findIndex(l => l.axis === axis && l.cellIds.some(id => cellIds.includes(id)));
+          if (idx >= 0) {
+            s.locks.splice(idx, 1);
+          } else {
+            const c = s.cells.find(x => x.id === cellIds[0]);
+            if (!c) return { ok: false };
+            s.locks.push({
+              id: 'lock-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+              axis,
+              cellIds: [...cellIds],
+              value: axis === 'w' ? c.w : c.h
+            });
+          }
+          return { ok: true };
+        });
+      }
+
+      // Popover Rendering & Placement
+      function renderPopover() {
+        const pop = document.getElementById('doorPopover');
+        if (!popoverCellId) {
+          pop.classList.remove('open');
+          return;
+        }
+        const cell = state.cells.find(c => c.id === popoverCellId);
+        if (!cell) {
+          popoverCellId = null;
+          pop.classList.remove('open');
+          return;
+        }
+        pop.classList.add('open');
+        document.getElementById('popoverSub').textContent = `第 ${cell.row + 1} 行 · 第 ${cell.col + 1} 列`;
+
+        const cardsEl = document.getElementById('swingCards');
+        cardsEl.innerHTML = SWINGS.map(sw => `
+          <button type="button" class="swing-card ${cell.swing === sw.key ? 'active' : ''}" data-pick-swing="${sw.key}">
+            ${swingCardSvg(sw.key)}
+            <span>${sw.label}</span>
+          </button>
+        `).join('');
+
+        cardsEl.querySelectorAll('[data-pick-swing]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const sw = btn.dataset.pickSwing;
+            popoverCellId = null;
+            if (cell.swing === sw) { render(); return; }
+            commitChange((s) => {
+              const target = s.cells.find(x => x.id === cell.id);
+              if (target) target.swing = sw;
+            });
+          });
+        });
+
+        const wIds = state.cells.filter(x => x.col === cell.col).map(x => x.id);
+        const hIds = state.cells.filter(x => x.row === cell.row).map(x => x.id);
+        const wLock = state.locks.find(l => l.axis === 'w' && l.cellIds.some(id => wIds.includes(id)));
+        const hLock = state.locks.find(l => l.axis === 'h' && l.cellIds.some(id => hIds.includes(id)));
+
+        document.getElementById('popWidthLabel').textContent = `第 ${cell.col + 1} 列宽度`;
+        document.getElementById('popHeightLabel').textContent = `第 ${cell.row + 1} 行高度`;
+        document.getElementById('popWidthInput').value = fmtDim(cell.w, true);
+        document.getElementById('popHeightInput').value = fmtDim(cell.h);
+
+        const wBtn = document.getElementById('popWidthLockBtn');
+        wBtn.innerHTML = lockSvg(!!wLock);
+        wBtn.classList.toggle('locked', !!wLock);
+        wBtn.onclick = () => toggleAxisLock('w', wIds);
+
+        const hBtn = document.getElementById('popHeightLockBtn');
+        hBtn.innerHTML = lockSvg(!!hLock);
+        hBtn.classList.toggle('locked', !!hLock);
+        hBtn.onclick = () => toggleAxisLock('h', hIds);
+
+        // Place Popover safely inside canvasStage
+        const stage = document.getElementById('canvasStage');
+        const cellEl = document.querySelector(`.cell[data-cell-id="${cell.id}"]`);
+        if (cellEl) {
+          const stageRect = stage.getBoundingClientRect();
+          const cellRect = cellEl.getBoundingClientRect();
+          const popW = 308;
+          const popH = pop.offsetHeight || 248;
+          let left = cellRect.right - stageRect.left + 12;
+          if (left + popW > stage.clientWidth - 12) {
+            left = cellRect.left - stageRect.left - popW - 12;
+          }
+          left = Math.max(12, Math.min(left, stage.clientWidth - popW - 12));
+          let top = cellRect.top - stageRect.top + (cellRect.height - popH) / 2;
+          top = Math.max(12, Math.min(top, stage.clientHeight - popH - 12));
+          pop.style.left = left + 'px';
+          pop.style.top = top + 'px';
+        }
+      }
+
+      // Context Action Bar
+      function renderContextBar() {
+        const bar = document.getElementById('contextBar');
+        const opt = getWidthOptCandidate();
+
+        // 1. Width Optimization Preview Mode
+        if (widthOptPreview) {
+          bar.className = 'context-bar opt-mode';
+          const sugStr = widthOptPreview.suggested.map(v => fmtDim(v, true)).join(' / ');
+          bar.innerHTML = `
+            <div class="opt-row">
+              <div class="context-left">
+                <span class="ctx-summary">优化门宽建议（0.5 mm 差宽）</span>
+                <span class="ctx-sub num">当前实值等宽：${fmtDim(widthOptPreview.current, true)} mm → 建议：<strong>${sugStr} mm</strong>（最大宽差 0.5 mm）</span>
+              </div>
+              <div class="context-right">
+                <button type="button" class="btn" id="keepEqualBtn">保持等宽</button>
+                <button type="button" class="btn btn-primary" style="height:34px;padding:0 14px" id="applyWidthOptBtn">确认应用差宽</button>
+              </div>
+            </div>
+          `;
+          document.getElementById('keepEqualBtn').addEventListener('click', () => {
+            widthOptPreview = null;
+            render();
+          });
+          document.getElementById('applyWidthOptBtn').addEventListener('click', () => {
+            const p = widthOptPreview;
+            commitChange((s) => {
+              const vg = getVGap(s);
+              let curX = 0;
+              for (let c = 0; c < s.cols; c++) {
+                const idx = p.freeCols.indexOf(c);
+                const cell0 = s.cells.find(x => x.col === c);
+                const w = idx >= 0 ? p.suggested[idx] : cell0.w;
+                s.cells.filter(x => x.col === c).forEach(x => { x.x = curX; x.w = w; });
+                curX += w + vg;
+              }
+              return { ok: true };
+            }, '已应用 0.5 mm 差宽建议');
+          });
+          return;
+        }
+
+        bar.className = 'context-bar';
+        const selCells = state.selectedIds.map(id => state.cells.find(c => c.id === id)).filter(Boolean);
+
+        // 2. No Selection
+        if (selCells.length === 0) {
+          bar.innerHTML = `
+            <div class="context-left">
+              <span class="ctx-sub">点门扇中央改开向，点板面选中，双击打开设置。</span>
+            </div>
+            <div class="context-right">
+              ${opt ? `<button type="button" class="btn btn-suggest" id="openWidthOptBtn">优化门宽（0.5mm 建议）</button>` : `<span class="ctx-sub">拖动画布平移 · 滚轮缩放 · 点行列尺寸框精确调尺</span>`}
+            </div>
+          `;
+          if (opt) {
+            document.getElementById('openWidthOptBtn').addEventListener('click', () => {
+              widthOptPreview = opt;
+              render();
+            });
+          }
+          return;
+        }
+
+        // 3. Single Selection
+        if (selCells.length === 1) {
+          const c = selCells[0];
+          const title = `已选 1 扇（第 ${c.row + 1} 行 · 第 ${c.col + 1} 列）`;
+          const wIds = state.cells.filter(x => x.col === c.col).map(x => x.id);
+          const hIds = state.cells.filter(x => x.row === c.row).map(x => x.id);
+          const wLock = state.locks.find(l => l.axis === 'w' && l.cellIds.some(id => wIds.includes(id)));
+          const hLock = state.locks.find(l => l.axis === 'h' && l.cellIds.some(id => hIds.includes(id)));
+
+          bar.innerHTML = `
+            <div class="context-left">
+              <span class="ctx-summary">${title}</span>
+              <div class="ctx-dim-group">
+                <span class="ctx-dim-label">宽</span>
+                <div class="dim-chip ${wLock ? 'locked' : ''}">
+                  <input type="text" class="num" id="ctxWInput" value="${fmtDim(c.w, true)}" aria-label="门扇宽度" />
+                  <button type="button" class="lock-btn ${wLock ? 'locked' : ''}" id="ctxWLockBtn" title="${wLock ? '解锁宽度' : '锁定宽度'}">${lockSvg(!!wLock)}</button>
+                </div>
+                <span class="ctx-dim-label">高</span>
+                <div class="dim-chip ${hLock ? 'locked' : ''}">
+                  <input type="text" class="num" id="ctxHInput" value="${fmtDim(c.h)}" aria-label="门扇高度" />
+                  <button type="button" class="lock-btn ${hLock ? 'locked' : ''}" id="ctxHLockBtn" title="${hLock ? '解锁高度' : '锁定高度'}">${lockSvg(!!hLock)}</button>
+                </div>
+              </div>
+            </div>
+            <div class="context-right">
+              ${opt ? `<button type="button" class="btn btn-suggest" id="openWidthOptBtn">优化门宽</button>` : ''}
+              <button type="button" class="btn" id="ctxSwingBtn">开向</button>
+            </div>
+          `;
+          if (opt) {
+            document.getElementById('openWidthOptBtn').addEventListener('click', () => { widthOptPreview = opt; render(); });
+          }
+          const ctxWInput = document.getElementById('ctxWInput');
+          const ctxHInput = document.getElementById('ctxHInput');
+          ctxWInput.addEventListener('blur', () => applyCellDimInPopover(c.id, 'w', ctxWInput.value));
+          ctxWInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') ctxWInput.blur();
+            if (e.key === 'Escape') { e.stopPropagation(); render(); }
+          });
+          ctxHInput.addEventListener('blur', () => applyCellDimInPopover(c.id, 'h', ctxHInput.value));
+          ctxHInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') ctxHInput.blur();
+            if (e.key === 'Escape') { e.stopPropagation(); render(); }
+          });
+          document.getElementById('ctxWLockBtn').addEventListener('click', () => toggleAxisLock('w', wIds));
+          document.getElementById('ctxHLockBtn').addEventListener('click', () => toggleAxisLock('h', hIds));
+          document.getElementById('ctxSwingBtn').addEventListener('click', () => { popoverCellId = c.id; render(); });
+          return;
+        }
+
+        // 4. Multi Selection
+        const pairInfo = evaluatePair(state.selectedIds);
+        const names = selCells.map(c => c.label).join('、');
+
+        bar.innerHTML = `
+          <div class="context-left">
+            <span class="ctx-summary">已选 ${selCells.length} 扇（${names}）</span>
+          </div>
+          <div class="context-right">
+            ${opt ? `<button type="button" class="btn btn-suggest" id="openWidthOptBtn">优化门宽</button>` : ''}
+            ${pairInfo ? `<button type="button" class="btn btn-suggest" id="ctxPairBtn">设为对开</button>` : ''}
+            <div class="split-btn-group">
+              <button type="button" class="btn" id="batchSwingBtn">批量开向 ▾</button>
+              ${openInlineMenu === 'batchSwing' ? `
+                <div class="inline-menu" style="min-width:150px">
+                  <div class="inline-menu-title">批量设置门扇开向</div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+                    ${SWINGS.map(sw => `<button type="button" class="btn" data-batch-swing="${sw.key}">${sw.label}</button>`).join('')}
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `;
+
+        if (opt) {
+          document.getElementById('openWidthOptBtn').addEventListener('click', () => { widthOptPreview = opt; render(); });
+        }
+        if (pairInfo) {
+          document.getElementById('ctxPairBtn').addEventListener('click', () => {
+            commitChange((s) => {
+              s.cells.find(x => x.id === pairInfo.left.id).swing = 'left';
+              s.cells.find(x => x.id === pairInfo.right.id).swing = 'right';
+            }, '已设为对开（左开 / 右开）');
+          });
+        }
+        document.getElementById('batchSwingBtn').addEventListener('click', (e) => {
+          e.stopPropagation();
+          openInlineMenu = openInlineMenu === 'batchSwing' ? null : 'batchSwing';
+          render();
+        });
+        bar.querySelectorAll('[data-batch-swing]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const sw = btn.dataset.batchSwing;
+            commitChange((s) => {
+              for (const id of s.selectedIds) {
+                const cell = s.cells.find(x => x.id === id);
+                if (cell) cell.swing = sw;
+              }
+            }, '已批量更新开向');
+          });
+        });
+      }
+
+      // Bottom Bar
+      function renderBottomBar() {
+        const select = document.getElementById('presetSelect');
+        const allPresets = [...BUILTIN_PRESETS, ...customPresets];
+        select.innerHTML = `<option value="">选择配置</option>` + allPresets.map(p => {
+          const suffix = state.activePreset === p.name && state.presetModified ? '（已修改）' : '';
+          return `<option value="${p.name}" ${state.activePreset === p.name ? 'selected' : ''}>${p.name}${p.builtin ? '' : ' ★'}${suffix}</option>`;
+        }).join('');
+
+        const validCount = state.cells.length;
+        document.getElementById('statsText').innerHTML = `已布置 <strong>${validCount}</strong> 扇`;
+
+        const genBtn = document.getElementById('generateBtn');
+        genBtn.textContent = `生成 ${validCount} 扇`;
+        const canGen = validCount > 0 && !widthOptPreview && computeFrame().ok;
+        genBtn.disabled = !canGen;
+      }
+
+      // Modal Helper
+      function openModal(title, bodyHtml, footHtml) {
+        document.getElementById('modalTitle').textContent = title;
+        document.getElementById('modalBody').innerHTML = bodyHtml;
+        document.getElementById('modalFoot').innerHTML = footHtml;
+        document.getElementById('modalBackdrop').classList.add('open');
+      }
+
+      function closeModal() {
+        document.getElementById('modalBackdrop').classList.remove('open');
+      }
+
+      // Bind Global Static Controls
+      function initEvents() {
+        // 3 Direct Pick Tool Buttons: each click re-triggers SketchUp face selection
+        const PICK_DEMOS = {
+          face:        { label: '选中矩形面', idx: 0, samples: [{ w: 900, h: 720 }, { w: 1200, h: 800 }, { w: 600, h: 720 }] },
+          diag:        { label: '拾取对角点', idx: 0, samples: [{ w: 1358, h: 2204 }, { w: 1800, h: 2400 }, { w: 1000, h: 1950 }] },
+          three_point: { label: '三点定矩形', idx: 0, samples: [{ w: 863.5, h: 684 }, { w: 710.85, h: 275.87 }, { w: 1120, h: 650 }] }
+        };
+
+        function triggerPickTool(toolKey) {
+          const cfg = PICK_DEMOS[toolKey];
+          if (!cfg) return;
+          // Cycle to next sample when re-clicking the same tool so re-triggering is immediately visible
+          if (state.pickTool === toolKey) {
+            cfg.idx = (cfg.idx + 1) % cfg.samples.length;
+          }
+          const sample = cfg.samples[cfg.idx];
+          panX = 0;
+          panY = 0;
+          commitChange((s) => {
+            const prevFrame = computeFrame(s);
+            s.pickTool = toolKey;
+            s.range.w = sample.w;
+            s.range.h = sample.h;
+            const nextFrame = computeFrame(s);
+            if (!nextFrame.ok) return nextFrame;
+            return reflowCellsToFrame(s, prevFrame, nextFrame);
+          }, `已重新触发「${cfg.label}」· 拾取新矩形面 ${fmtCompact(sample.w)} × ${fmtCompact(sample.h)} mm`);
+        }
+
+        document.getElementById('pickFaceBtn').addEventListener('click', () => triggerPickTool('face'));
+        document.getElementById('pickDiagBtn').addEventListener('click', () => triggerPickTool('diag'));
+        document.getElementById('pick3PtBtn').addEventListener('click', () => triggerPickTool('three_point'));
+
+
+
+        // Rows & Cols
+        function updateGridCount(axis, rawVal) {
+          const prev = state[axis];
+          const parsed = evalExpr(rawVal, prev);
+          if (!parsed.ok || !Number.isInteger(parsed.value) || parsed.value < 1) {
+            showToast('行列数须为正整数', 'error');
+            render();
+            return;
+          }
+          const next = parsed.value;
+          if (next === prev) { render(); return; }
+          const newCols = axis === 'cols' ? next : state.cols;
+          const newRows = axis === 'rows' ? next : state.rows;
+          if (newCols * newRows > 10000) {
+            showToast('最多支持 10,000 格', 'error');
+            render();
+            return;
+          }
+
+          commitChange((s) => {
+            const frame = computeFrame(s);
+            if (!frame.ok) return frame;
+            const vg = getVGap(s);
+            const hg = getHGap(s);
+
+            // Snapshot existing sizes, locks by col/row index, and swings
+            const oldColWidths = [];
+            for (let c = 0; c < s.cols; c++) {
+              const cell = s.cells.find(x => x.col === c);
+              oldColWidths.push(cell ? cell.w : 100);
+            }
+            const oldRowHeights = [];
+            for (let r = 0; r < s.rows; r++) {
+              const cell = s.cells.find(x => x.row === r);
+              oldRowHeights.push(cell ? cell.h : 100);
+            }
+
+            // Map locked indices with edge-anchoring:
+            // trailing locks contiguous with the end (rightmost col / bottom row) stay pinned to the end.
+            function mapAxisLocks(oldCount, newCount, rawLocks) {
+              const mapped = new Map();
+              const indexMap = new Map(); // newIdx -> oldIdx (for swing preservation)
+              if (oldCount === newCount) {
+                for (const [idx, val] of rawLocks.entries()) {
+                  mapped.set(idx, val);
+                  indexMap.set(idx, idx);
+                }
+                return { mapped, indexMap };
+              }
+              const delta = newCount - oldCount;
+              // Identify contiguous trailing locked slots (excluding index 0 so start-anchored lock stays at 0)
+              const trailing = new Set();
+              if (oldCount > 1) {
+                for (let i = oldCount - 1; i >= 1; i--) {
+                  if (rawLocks.has(i)) trailing.add(i);
+                  else break;
+                }
+              }
+              // Place non-trailing locks first
+              for (const [idx, val] of rawLocks.entries()) {
+                if (!trailing.has(idx) && idx < newCount) {
+                  mapped.set(idx, val);
+                  indexMap.set(idx, idx);
+                }
+              }
+              // Place trailing locks pinned to the end
+              for (let i = oldCount - 1; i >= 1; i--) {
+                if (!trailing.has(i)) continue;
+                const target = i + delta;
+                if (target >= 0 && target < newCount && !mapped.has(target)) {
+                  mapped.set(target, rawLocks.get(i));
+                  indexMap.set(target, i);
+                }
+              }
+              return { mapped, indexMap };
+            }
+
+            const rawColLocks = new Map();
+            for (let c = 0; c < s.cols; c++) {
+              const ids = s.cells.filter(x => x.col === c).map(x => x.id);
+              const lock = s.locks.find(l => l.axis === 'w' && l.cellIds.some(id => ids.includes(id)));
+              if (lock) rawColLocks.set(c, lock.value);
+            }
+            const rawRowLocks = new Map();
+            for (let r = 0; r < s.rows; r++) {
+              const ids = s.cells.filter(x => x.row === r).map(x => x.id);
+              const lock = s.locks.find(l => l.axis === 'h' && l.cellIds.some(id => ids.includes(id)));
+              if (lock) rawRowLocks.set(r, lock.value);
+            }
+
+            const colMapRes = mapAxisLocks(s.cols, newCols, rawColLocks);
+            const rowMapRes = mapAxisLocks(s.rows, newRows, rawRowLocks);
+            const oldColLocks = colMapRes.mapped;
+            const oldRowLocks = rowMapRes.mapped;
+
+            const oldSwings = new Map();
+            for (const cell of s.cells) {
+              oldSwings.set(`${cell.row},${cell.col}`, cell.swing);
+            }
+
+            // Compute new column widths
+            let colWidths = [];
+            if (axis === 'cols') {
+              const netW = frame.w - vg * (newCols - 1);
+              let lockedW = 0;
+              let unlockedCols = 0;
+              for (let c = 0; c < newCols; c++) {
+                if (oldColLocks.has(c)) lockedW += oldColLocks.get(c);
+                else unlockedCols++;
+              }
+              if (unlockedCols === 0) {
+                if (Math.abs(netW - lockedW) > EPS) {
+                  return { ok: false, error: '已锁定列宽之和与成品外包宽不符，请先解锁后再调整列数' };
+                }
+              } else {
+                const eachW = (netW - lockedW) / unlockedCols;
+                if (eachW <= EPS) {
+                  return { ok: false, error: '扣除已锁定列宽与门间缝后，剩余列宽不足' };
+                }
+                for (let c = 0; c < newCols; c++) {
+                  colWidths.push(oldColLocks.has(c) ? oldColLocks.get(c) : eachW);
+                }
+              }
+              if (colWidths.length === 0) {
+                for (let c = 0; c < newCols; c++) colWidths.push(oldColLocks.get(c));
+              }
+            } else {
+              colWidths = oldColWidths;
+            }
+
+            // Compute new row heights
+            let rowHeights = [];
+            if (axis === 'rows') {
+              const netH = frame.h - hg * (newRows - 1);
+              let lockedH = 0;
+              let unlockedRows = 0;
+              for (let r = 0; r < newRows; r++) {
+                if (oldRowLocks.has(r)) lockedH += oldRowLocks.get(r);
+                else unlockedRows++;
+              }
+              if (unlockedRows === 0) {
+                if (Math.abs(netH - lockedH) > EPS) {
+                  return { ok: false, error: '已锁定行高之和与成品外包高不符，请先解锁后再调整行数' };
+                }
+              } else {
+                const eachH = (netH - lockedH) / unlockedRows;
+                if (eachH <= EPS) {
+                  return { ok: false, error: '扣除已锁定行高与门间缝后，剩余行高不足' };
+                }
+                for (let r = 0; r < newRows; r++) {
+                  rowHeights.push(oldRowLocks.has(r) ? oldRowLocks.get(r) : eachH);
+                }
+              }
+              if (rowHeights.length === 0) {
+                for (let r = 0; r < newRows; r++) rowHeights.push(oldRowLocks.get(r));
+              }
+            } else {
+              rowHeights = oldRowHeights;
+            }
+
+            // Rebuild grid cells while preserving locks & existing swings
+            s.cols = newCols;
+            s.rows = newRows;
+            s.cells = [];
+            s.nextId = 1;
+            let curY = 0;
+            for (let r = 0; r < newRows; r++) {
+              let curX = 0;
+              for (let c = 0; c < newCols; c++) {
+                const id = s.nextId++;
+                const srcR = rowMapRes.indexMap.has(r) ? rowMapRes.indexMap.get(r) : r;
+                const srcC = colMapRes.indexMap.has(c) ? colMapRes.indexMap.get(c) : c;
+                const swing = oldSwings.get(`${srcR},${srcC}`) || (c % 2 === 0 ? 'left' : 'right');
+                s.cells.push({
+                  id,
+                  label: indexToLabel(id - 1),
+                  row: r,
+                  col: c,
+                  x: curX,
+                  y: curY,
+                  w: colWidths[c],
+                  h: rowHeights[r],
+                  swing
+                });
+                curX += colWidths[c] + vg;
+              }
+              curY += rowHeights[r] + hg;
+            }
+
+            // Rebind preserved locks to new cell IDs
+            s.locks = [];
+            let lockSeq = 1;
+            for (const [c, val] of oldColLocks.entries()) {
+              const ids = s.cells.filter(x => x.col === c).map(x => x.id);
+              s.locks.push({ id: lockSeq++, axis: 'w', cellIds: ids, value: val });
+            }
+            for (const [r, val] of oldRowLocks.entries()) {
+              const ids = s.cells.filter(x => x.row === r).map(x => x.id);
+              s.locks.push({ id: lockSeq++, axis: 'h', cellIds: ids, value: val });
+            }
+
+            s.selectedIds = [];
+            popoverCellId = null;
+            return { ok: true };
+          }, `已更新为 ${newCols} 列 × ${newRows} 行`);
+        }
+
+        document.getElementById('colsDecBtn').onclick = () => updateGridCount('cols', state.cols - 1);
+        document.getElementById('colsIncBtn').onclick = () => updateGridCount('cols', state.cols + 1);
+        document.getElementById('rowsDecBtn').onclick = () => updateGridCount('rows', state.rows - 1);
+        document.getElementById('rowsIncBtn').onclick = () => updateGridCount('rows', state.rows + 1);
+        bindExprInput('colsInput', (v) => updateGridCount('cols', v));
+        bindExprInput('rowsInput', (v) => updateGridCount('rows', v));
+
+        // Clearances, Thickness, Offset
+        bindExprInput('topClearanceInput', (raw) => updateSimpleParam('topClearance', raw, 'signed', true));
+        bindExprInput('bottomClearanceInput', (raw) => updateSimpleParam('bottomClearance', raw, 'signed', true));
+        bindExprInput('thicknessInput', (raw) => updateSimpleParam('thickness', raw, 'pos', false));
+        bindExprInput('offsetInput', (raw) => updateSimpleParam('offset', raw, 'signed', false));
+
+        function updateSimpleParam(key, raw, kind, affectsFrame) {
+          const parsed = evalExpr(raw, state[key]);
+          if (!parsed.ok) { showToast(parsed.error, 'error'); render(); return; }
+          if (kind === 'nonneg' && parsed.value < 0) { showToast('此项数值不得为负数', 'error'); render(); return; }
+          if (kind === 'pos' && parsed.value <= 0) { showToast('门板厚度必须为正数', 'error'); render(); return; }
+          if (Math.abs(parsed.value - state[key]) < EPS) { render(); return; }
+          commitChange((s) => {
+            const prevFrame = computeFrame(s);
+            s[key] = parsed.value;
+            s.presetModified = true;
+            if (!affectsFrame) return { ok: true };
+            const nextFrame = computeFrame(s);
+            if (!nextFrame.ok) return nextFrame;
+            return reflowCellsToFrame(s, prevFrame, nextFrame);
+          });
+        }
+
+        // Compass Extensions & Gaps
+        ['Top', 'Bottom', 'Left', 'Right'].forEach((dir, idx) => {
+          const k = ['t', 'b', 'l', 'r'][idx];
+          bindExprInput('ext' + dir, (raw) => {
+            const parsed = evalExpr(raw, state.ext[k]);
+            if (!parsed.ok) { showToast(parsed.error, 'error'); render(); return; }
+            if (Math.abs(parsed.value - state.ext[k]) < EPS && !state.extLinked) { render(); return; }
+            commitChange((s) => {
+              const prevFrame = computeFrame(s);
+              if (s.extLinked) s.ext = { t: parsed.value, b: parsed.value, l: parsed.value, r: parsed.value };
+              else s.ext[k] = parsed.value;
+              s.presetModified = true;
+              const nextFrame = computeFrame(s);
+              if (!nextFrame.ok) return nextFrame;
+              return reflowCellsToFrame(s, prevFrame, nextFrame);
+            });
+          });
+          bindExprInput('gap' + dir, (raw) => {
+            const parsed = evalExpr(raw, state.gap[k]);
+            if (!parsed.ok || parsed.value < 0) { showToast(parsed.ok ? '预留间隙不得为负数' : parsed.error, 'error'); render(); return; }
+            commitChange((s) => {
+              const prevFrame = computeFrame(s);
+              if (s.gapLinked) s.gap = { t: parsed.value, b: parsed.value, l: parsed.value, r: parsed.value };
+              else s.gap[k] = parsed.value;
+              s.presetModified = true;
+              const nextFrame = computeFrame(s);
+              if (!nextFrame.ok) return nextFrame;
+              return reflowCellsToFrame(s, prevFrame, nextFrame);
+            });
+          });
+        });
+
+        document.getElementById('extLinkedCheck').addEventListener('change', (e) => {
+          state.extLinked = e.target.checked;
+          render();
+        });
+        document.getElementById('gapLinkedCheck').addEventListener('change', (e) => {
+          state.gapLinked = e.target.checked;
+          render();
+        });
+
+        // Inner Gap / Split Gap
+        bindExprInput('innerGapInput', (raw) => {
+          const parsed = evalExpr(raw, state.innerGap);
+          if (!parsed.ok || parsed.value < 0) { showToast(parsed.ok ? '门间缝不得为负数' : parsed.error, 'error'); render(); return; }
+          commitChange((s) => {
+            const prevFrame = computeFrame(s);
+            s.innerGap = parsed.value;
+            s.hGap = parsed.value;
+            s.vGap = parsed.value;
+            s.presetModified = true;
+            return reflowCellsToFrame(s, prevFrame, computeFrame(s));
+          });
+        });
+        bindExprInput('hGapInput', (raw) => {
+          const parsed = evalExpr(raw, state.hGap);
+          if (!parsed.ok || parsed.value < 0) { showToast(parsed.ok ? '横缝不得为负数' : parsed.error, 'error'); render(); return; }
+          commitChange((s) => {
+            const prevFrame = computeFrame(s);
+            s.hGap = parsed.value;
+            s.presetModified = true;
+            return reflowCellsToFrame(s, prevFrame, computeFrame(s));
+          });
+        });
+        bindExprInput('vGapInput', (raw) => {
+          const parsed = evalExpr(raw, state.vGap);
+          if (!parsed.ok || parsed.value < 0) { showToast(parsed.ok ? '竖缝不得为负数' : parsed.error, 'error'); render(); return; }
+          commitChange((s) => {
+            const prevFrame = computeFrame(s);
+            s.vGap = parsed.value;
+            s.presetModified = true;
+            return reflowCellsToFrame(s, prevFrame, computeFrame(s));
+          });
+        });
+
+        document.getElementById('toggleSplitGapBtn').addEventListener('click', () => {
+          if (!state.splitGap) {
+            commitChange((s) => { s.splitGap = true; s.hGap = s.innerGap; s.vGap = s.innerGap; });
+          } else {
+            if (Math.abs(state.hGap - state.vGap) < EPS) {
+              commitChange((s) => { s.splitGap = false; s.innerGap = s.hGap; });
+            } else {
+              openModal(
+                '恢复共用门间缝',
+                `<p style="line-height:1.6">当前横缝（${fmtCompact(state.hGap)} mm）与竖缝（${fmtCompact(state.vGap)} mm）数值不同，请选择恢复共用后保留哪一个数值：</p>`,
+                `<button type="button" class="btn" id="keepHCancel">取消</button>
+                 <button type="button" class="btn btn-suggest" id="keepHBtn">保留横缝 ${fmtCompact(state.hGap)} mm</button>
+                 <button type="button" class="btn btn-suggest" id="keepVBtn">保留竖缝 ${fmtCompact(state.vGap)} mm</button>`
+              );
+              document.getElementById('keepHCancel').onclick = closeModal;
+              document.getElementById('keepHBtn').onclick = () => {
+                closeModal();
+                commitChange((s) => {
+                  const prev = computeFrame(s);
+                  s.splitGap = false; s.innerGap = s.hGap; s.vGap = s.hGap;
+                  return reflowCellsToFrame(s, prev, computeFrame(s));
+                });
+              };
+              document.getElementById('keepVBtn').onclick = () => {
+                closeModal();
+                commitChange((s) => {
+                  const prev = computeFrame(s);
+                  s.splitGap = false; s.innerGap = s.vGap; s.hGap = s.vGap;
+                  return reflowCellsToFrame(s, prev, computeFrame(s));
+                });
+              };
+            }
+          }
+        });
+
+        // Equalize (恢复均分)
+        document.getElementById('equalizeBtn').addEventListener('click', () => {
+          const sel = state.selectedIds.map(id => state.cells.find(c => c.id === id)).filter(Boolean);
+          if (sel.length === 0) {
+            commitChange((s) => {
+              const frame = computeFrame(s);
+              const vg = getVGap(s), hg = getHGap(s);
+              const eqW = new Array(s.cols).fill(1);
+              const eqH = new Array(s.rows).fill(1);
+              const resW = solveAxisDistribution(eqW, frame.w - vg * (s.cols - 1), s.locks, 'w', s.cells, 'col');
+              if (!resW.ok) return resW;
+              const resH = solveAxisDistribution(eqH, frame.h - hg * (s.rows - 1), s.locks, 'h', s.cells, 'row');
+              if (!resH.ok) return resH;
+              let curY = 0;
+              for (let r = 0; r < s.rows; r++) {
+                let curX = 0;
+                for (let c = 0; c < s.cols; c++) {
+                  const cell = s.cells.find(x => x.row === r && x.col === c);
+                  if (cell) { cell.x = curX; cell.y = curY; cell.w = resW.values[c]; cell.h = resH.values[r]; }
+                  curX += resW.values[c] + vg;
+                }
+                curY += resH.values[r] + hg;
+              }
+              return { ok: true };
+            }, '已按现有锁恢复整柜均分');
+            return;
+          }
+
+          if (sel.length < 2) {
+            showToast('请选择同一行或同一列连续门扇，整柜均分请先清空选择', 'error');
+            return;
+          }
+
+          const sameRow = sel.every(c => c.row === sel[0].row);
+          const sameCol = sel.every(c => c.col === sel[0].col);
+
+          if (sameRow) {
+            const cols = [...new Set(sel.map(c => c.col))].sort((a, b) => a - b);
+            for (let i = 0; i < cols.length - 1; i++) {
+              if (cols[i + 1] !== cols[i] + 1) {
+                showToast('所选列不连续，请补选中间门扇', 'error');
+                return;
+              }
+            }
+            commitChange((s) => {
+              const vg = getVGap(s);
+              const firstCell = s.cells.find(x => x.col === cols[0]);
+              const lastCell = s.cells.find(x => x.col === cols[cols.length - 1]);
+              const spanStart = firstCell.x;
+              const spanEnd = lastCell.x + lastCell.w;
+              const net = (spanEnd - spanStart) - vg * (cols.length - 1);
+              let lockedSum = 0;
+              const freeCols = [];
+              for (const colIdx of cols) {
+                const colIds = s.cells.filter(x => x.col === colIdx).map(x => x.id);
+                const lock = s.locks.find(l => l.axis === 'w' && l.cellIds.some(id => colIds.includes(id)));
+                if (lock) lockedSum += lock.value;
+                else freeCols.push(colIdx);
+              }
+              if (freeCols.length === 0) return { ok: false, error: '所选列已全部锁定，无法均分' };
+              const eachW = (net - lockedSum) / freeCols.length;
+              if (eachW <= EPS) return { ok: false, error: '扣除锁定尺寸后剩余宽度不足' };
+              let curX = spanStart;
+              for (const colIdx of cols) {
+                const colIds = s.cells.filter(x => x.col === colIdx).map(x => x.id);
+                const lock = s.locks.find(l => l.axis === 'w' && l.cellIds.some(id => colIds.includes(id)));
+                const w = lock ? lock.value : eachW;
+                s.cells.filter(x => x.col === colIdx).forEach(x => { x.x = curX; x.w = w; });
+                curX += w + vg;
+              }
+              return { ok: true };
+            }, '已完成所选列局部均宽');
+          } else if (sameCol) {
+            const rows = [...new Set(sel.map(c => c.row))].sort((a, b) => a - b);
+            for (let i = 0; i < rows.length - 1; i++) {
+              if (rows[i + 1] !== rows[i] + 1) {
+                showToast('所选行不连续，请补选中间门扇', 'error');
+                return;
+              }
+            }
+            commitChange((s) => {
+              const hg = getHGap(s);
+              const firstCell = s.cells.find(x => x.row === rows[0]);
+              const lastCell = s.cells.find(x => x.row === rows[rows.length - 1]);
+              const spanStart = firstCell.y;
+              const spanEnd = lastCell.y + lastCell.h;
+              const net = (spanEnd - spanStart) - hg * (rows.length - 1);
+              let lockedSum = 0;
+              const freeRows = [];
+              for (const rowIdx of rows) {
+                const rowIds = s.cells.filter(x => x.row === rowIdx).map(x => x.id);
+                const lock = s.locks.find(l => l.axis === 'h' && l.cellIds.some(id => rowIds.includes(id)));
+                if (lock) lockedSum += lock.value;
+                else freeRows.push(rowIdx);
+              }
+              if (freeRows.length === 0) return { ok: false, error: '所选行已全部锁定，无法均分' };
+              const eachH = (net - lockedSum) / freeRows.length;
+              if (eachH <= EPS) return { ok: false, error: '扣除锁定尺寸后剩余高度不足' };
+              let curY = spanStart;
+              for (const rowIdx of rows) {
+                const rowIds = s.cells.filter(x => x.row === rowIdx).map(x => x.id);
+                const lock = s.locks.find(l => l.axis === 'h' && l.cellIds.some(id => rowIds.includes(id)));
+                const h = lock ? lock.value : eachH;
+                s.cells.filter(x => x.row === rowIdx).forEach(x => { x.y = curY; x.h = h; });
+                curY += h + hg;
+              }
+              return { ok: true };
+            }, '已完成所选行局部均高');
+          } else {
+            showToast('请选择同一行或同一列连续门扇，整柜均分请先清空选择', 'error');
+          }
+        });
+
+        // Popover Inputs
+        document.getElementById('popoverCloseBtn').onclick = () => { popoverCellId = null; render(); };
+        bindExprInput('popWidthInput', (v) => { if (popoverCellId) applyCellDimInPopover(popoverCellId, 'w', v); });
+        bindExprInput('popHeightInput', (v) => { if (popoverCellId) applyCellDimInPopover(popoverCellId, 'h', v); });
+
+        // Toolbar Controls
+        document.getElementById('undoBtn').onclick = undo;
+        document.getElementById('redoBtn').onclick = redo;
+        document.getElementById('zoomInBtn').onclick = () => { zoom = Math.min(2.2, zoom + 0.15); render(); };
+        document.getElementById('zoomOutBtn').onclick = () => { zoom = Math.max(0.45, zoom - 0.15); render(); };
+        document.getElementById('zoomFitBtn').onclick = () => { zoom = 1; panX = 0; panY = 0; render(); };
+
+        // Canvas Pan (Drag anywhere except controls) & Wheel Zoom
+        const canvasStage = document.getElementById('canvasStage');
+        canvasStage.addEventListener('mousedown', (e) => {
+          if (e.button !== 0 && e.button !== 1) return;
+          if (e.button === 0 && e.target.closest('button, input, .popover, .dim-chip, .toast-bar')) return;
+          const startX = e.clientX;
+          const startY = e.clientY;
+          const origPanX = panX;
+          const origPanY = panY;
+          let moved = false;
+
+          function onMove(ev) {
+            const dx = ev.clientX - startX;
+            const dy = ev.clientY - startY;
+            if (!moved && Math.hypot(dx, dy) > 4) {
+              moved = true;
+              canvasStage.classList.add('panning');
+              if (popoverCellId) {
+                popoverCellId = null;
+                document.getElementById('doorPopover').classList.remove('open');
+              }
+            }
+            if (moved) {
+              panX = origPanX + dx;
+              panY = origPanY + dy;
+              document.getElementById('boardWrap').style.transform = `translate(${panX}px, ${panY}px)`;
+            }
+          }
+
+          function onUp() {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+            canvasStage.classList.remove('panning');
+            if (moved) {
+              suppressNextStageClick = true;
+              setTimeout(() => { suppressNextStageClick = false; }, 0);
+            }
+          }
+
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+        });
+
+        canvasStage.addEventListener('wheel', (e) => {
+          if (e.target.closest('.popover')) return;
+          e.preventDefault();
+          const frame = computeFrame();
+          if (!frame.ok) return;
+          const availW = Math.max(260, canvasStage.clientWidth - 180);
+          const availH = Math.max(220, canvasStage.clientHeight - 130);
+          const baseScale = Math.min(availW / frame.w, availH / frame.h, 0.72);
+          const oldScale = Math.max(0.12, baseScale * zoom);
+          const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+          const nextZoom = Math.max(0.45, Math.min(2.6, Math.round(zoom * factor * 100) / 100));
+          if (Math.abs(nextZoom - zoom) < 1e-4) return;
+          const newScale = Math.max(0.12, baseScale * nextZoom);
+          const ratio = newScale / oldScale;
+
+          const boardRect = document.getElementById('boardFrame').getBoundingClientRect();
+          const boardCenterX = boardRect.left + boardRect.width / 2;
+          const boardCenterY = boardRect.top + boardRect.height / 2;
+          const dx = e.clientX - boardCenterX;
+          const dy = e.clientY - boardCenterY;
+
+          panX -= dx * (ratio - 1);
+          panY -= dy * (ratio - 1);
+          zoom = nextZoom;
+          render();
+        }, { passive: false });
+
+        // Select All & Blank Canvas Click
+        document.getElementById('selectAllBtn').onclick = (e) => {
+          e.stopPropagation();
+          state.selectedIds = state.cells.map(c => c.id);
+          popoverCellId = null;
+          render();
+        };
+        canvasStage.addEventListener('click', (e) => {
+          if (suppressNextStageClick) { suppressNextStageClick = false; return; }
+          if (e.target.closest('.popover') || e.target.closest('.cell') || e.target.closest('.col-header') || e.target.closest('.row-header')) return;
+          state.selectedIds = [];
+          popoverCellId = null;
+          openInlineMenu = null;
+          render();
+        });
+
+        // Presets
+        document.getElementById('presetSelect').addEventListener('change', (e) => {
+          const name = e.target.value;
+          if (!name) return;
+          const all = [...BUILTIN_PRESETS, ...customPresets];
+          const p = all.find(x => x.name === name);
+          if (!p) return;
+          commitChange((s) => {
+            const prevFrame = computeFrame(s);
+            s.thickness = p.thickness;
+            s.offset = p.offset;
+            s.ext = { ...p.ext };
+            s.extLinked = p.extLinked;
+            s.gap = { ...p.gap };
+            s.gapLinked = p.gapLinked;
+            s.splitGap = p.splitGap;
+            s.innerGap = p.innerGap;
+            s.hGap = p.hGap;
+            s.vGap = p.vGap;
+            s.activePreset = p.name;
+            s.presetModified = false;
+            const nextFrame = computeFrame(s);
+            if (!nextFrame.ok) return nextFrame;
+            return reflowCellsToFrame(s, prevFrame, nextFrame);
+          }, `已载入配置「${p.name}」`);
+        });
+
+        document.getElementById('savePresetBtn').onclick = () => {
+          openModal(
+            '保存自定义配置',
+            `<div class="field"><label class="field-label">配置名称（仅保存安装与留缝参数，不绑定分格）</label><input type="text" id="newPresetName" class="num-input" style="text-align:left" placeholder="例如：衣柜 18mm 全盖" /></div>`,
+            `<button type="button" class="btn" id="spCancel">取消</button><button type="button" class="btn btn-primary" style="height:34px;padding:0 16px" id="spOk">保存</button>`
+          );
+          document.getElementById('spCancel').onclick = closeModal;
+          document.getElementById('spOk').onclick = () => {
+            const name = document.getElementById('newPresetName').value.trim();
+            if (!name) { showToast('配置名称不能为空', 'error'); return; }
+            if (BUILTIN_PRESETS.some(p => p.name === name)) { showToast('不能与内置配置重名', 'error'); return; }
+            const entry = {
+              name, builtin: false, thickness: state.thickness, offset: state.offset,
+              ext: { ...state.ext },
+              extLinked: state.extLinked, gap: { ...state.gap }, gapLinked: state.gapLinked,
+              splitGap: state.splitGap, innerGap: state.innerGap, hGap: state.hGap, vGap: state.vGap
+            };
+            const idx = customPresets.findIndex(p => p.name === name);
+            if (idx >= 0) customPresets[idx] = entry;
+            else customPresets.push(entry);
+            state.activePreset = name;
+            state.presetModified = false;
+            closeModal();
+            showToast(`已保存自定义配置「${name}」`, 'success');
+            render();
+          };
+        };
+
+        document.getElementById('morePresetBtn').onclick = () => {
+          if (customPresets.length === 0) {
+            showToast('暂无自定义配置可删除（内置配置不可删除）', 'info');
+            return;
+          }
+          openModal(
+            '管理自定义配置',
+            customPresets.map(p => `
+              <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border:1px solid var(--line);border-radius:6px">
+                <span>${p.name}</span>
+                <button type="button" class="btn" data-del-preset="${p.name}" style="height:28px;color:var(--err-text)">删除</button>
+              </div>
+            `).join(''),
+            `<button type="button" class="btn" id="mpClose">完成</button>`
+          );
+          document.getElementById('mpClose').onclick = closeModal;
+          document.querySelectorAll('[data-del-preset]').forEach(btn => {
+            btn.onclick = () => {
+              const name = btn.dataset.delPreset;
+              customPresets = customPresets.filter(p => p.name !== name);
+              if (state.activePreset === name) state.activePreset = '';
+              closeModal();
+              showToast(`已删除配置「${name}」`, 'info');
+              render();
+            };
+          });
+        };
+
+        // Cancel & Close (Reset Demo)
+        const resetDemo = () => {
+          undoStack = []; redoStack = [];
+          popoverCellId = null; widthOptPreview = null;
+          zoom = 1; panX = 0; panY = 0;
+          state = createDefaultState(900, 720, 'face');
+          showToast('已放弃本次草稿，回到全新默认状态（Unix 干净启动）', 'info');
+          render();
+        };
+        document.getElementById('cancelBtn').onclick = resetDemo;
+        document.getElementById('closeBtn').onclick = resetDemo;
+
+        // Generate Output Preview (Unix Data Contract)
+        document.getElementById('generateBtn').onclick = () => {
+          const validDoors = state.cells;
+          const payload = {
+            schema: 'su-door/output/v1',
+            pick_tool: state.pickTool,
+            picked_rect_mm: { w: state.range.w, h: state.range.h },
+            cols: state.cols,
+            rows: state.rows,
+            top_clearance_mm: state.topClearance,
+            bottom_clearance_mm: state.bottomClearance,
+            thickness_mm: state.thickness,
+            offset_mm: state.offset,
+            ext_mm: { ...state.ext },
+            gap_mm: { ...state.gap, h: getHGap(), v: getVGap() },
+            door_count: validDoors.length,
+            mark_line_count: validDoors.length * 2,
+            doors: validDoors.map(d => ({
+              label: d.label,
+              row: d.row + 1,
+              col: d.col + 1,
+              w_mm: Number(d.w.toFixed(4)),
+              h_mm: Number(d.h.toFixed(4)),
+              swing: d.swing,
+              marks_tag: '门板开向'
+            }))
+          };
+          openModal(
+            `已通过校验 · 准备生成 ${validDoors.length} 扇平板门`,
+            `
+              <p style="font-size:13px;line-height:1.6;color:var(--body)">
+                实际插件中将通过单步 SketchUp 事务（<code>start_operation</code>）写入 <strong>${validDoors.length}</strong> 个独立门扇群组与 <strong>${validDoors.length * 2}</strong> 条开向虚线，失败整批回滚。以下为纯核心吐给宿主写入器的标准数据契约：
+              </p>
+              <pre class="code-preview">${JSON.stringify(payload, null, 2)}</pre>
+            `,
+            `<button type="button" class="btn btn-primary" style="height:34px;padding:0 16px" id="genOkBtn">返回预览继续调参</button>`
+          );
+          document.getElementById('genOkBtn').onclick = closeModal;
+        };
+
+        document.getElementById('modalCloseBtn').onclick = closeModal;
+        document.getElementById('modalBackdrop').addEventListener('click', (e) => {
+          if (e.target.id === 'modalBackdrop') closeModal();
+        });
+
+        // Keyboard Shortcuts (Ctrl+Z, Ctrl+Y, Layered Esc)
+        document.addEventListener('keydown', (e) => {
+          const inInput = document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA');
+          if ((e.ctrlKey || e.metaKey) && !inInput) {
+            if (e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+            if (e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+          }
+          if (e.key === 'Escape') {
+            if (document.getElementById('modalBackdrop').classList.contains('open')) { closeModal(); return; }
+            if (openInlineMenu) { openInlineMenu = null; render(); return; }
+            if (popoverCellId) { popoverCellId = null; render(); return; }
+            if (widthOptPreview) { widthOptPreview = null; render(); return; }
+            if (state.selectedIds.length > 0) { state.selectedIds = []; render(); return; }
+          }
+        });
+
+        window.addEventListener('resize', () => renderCanvas());
+      }
+
+      function bindExprInput(id, onCommit) {
+        const el = document.getElementById(id);
+        el.addEventListener('blur', () => onCommit(el.value));
+        el.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); el.blur(); }
+          if (e.key === 'Escape') { e.stopPropagation(); render(); el.blur(); }
+        });
+      }
+
+      initEvents();
+      render();
+    })();
+  </script>
+</body>
+</html>

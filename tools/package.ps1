@@ -47,10 +47,16 @@ if (-not (Test-Path -LiteralPath $outFull)) {
 $target = Join-Path $outFull "su-door-$version.rbz"
 $files = New-Object System.Collections.Generic.List[object]
 $files.Add([pscustomobject]@{ Source = $entryPath; Entry = 'su_door.rb' })
-Get-ChildItem -LiteralPath $sourceDir -Recurse -File | Sort-Object FullName | ForEach-Object {
-  $relative = $_.FullName.Substring($root.Length + 1).Replace('\', '/')
-  $files.Add([pscustomobject]@{ Source = $_.FullName; Entry = $relative })
-}
+$excludedRuntimeFiles = @(
+  (Join-Path $sourceDir 'configs.json'),
+  (Join-Path $sourceDir 'configs.json.tmp')
+)
+Get-ChildItem -LiteralPath $sourceDir -Recurse -File |
+  Where-Object { $excludedRuntimeFiles -notcontains $_.FullName } |
+  Sort-Object FullName | ForEach-Object {
+    $relative = $_.FullName.Substring($root.Length + 1).Replace('\', '/')
+    $files.Add([pscustomobject]@{ Source = $_.FullName; Entry = $relative })
+  }
 if ($files.Count -lt 2) { throw '没有找到可打包的插件源码。' }
 
 Add-Type -AssemblyName System.IO.Compression
@@ -83,13 +89,29 @@ if ($entries.Count -ne $expected.Count) {
 foreach ($name in @(
   'su_door.rb',
   'su_door/main.rb',
+  'su_door/version.rb',
+  'su_door/core/params.rb',
+  'su_door/core/opening.rb',
+  'su_door/core/layout.rb',
+  'su_door/core/session.rb',
+  'su_door/host/builder.rb',
+  'su_door/host/config_store.rb',
+  'su_door/host/dialog.rb',
+  'su_door/host/pick_geometry.rb',
+  'su_door/host/pick_tool.rb',
+  'su_door/host/reference.rb',
   'su_door/ui/dialog.html',
   'su_door/ui/dialog.css',
+  'su_door/ui/bridge.js',
+  'su_door/ui/canvas.js',
   'su_door/ui/dialog.js'
 )) {
   if ($entries -notcontains $name) { throw "RBZ 缺少必要文件：$name" }
 }
 foreach ($name in $entries) {
+  if ($name -eq 'su_door/configs.json' -or $name -eq 'su_door/configs.json.tmp') {
+    throw "RBZ 中包含不应发布的本地配置：$name"
+  }
   if ($name -match '(^|/)(tmp|dist|test)(/|$)' -or $name -match '\.(rbz|log|tmp)$') {
     throw "RBZ 中包含不应发布的文件：$name"
   }

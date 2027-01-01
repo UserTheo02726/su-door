@@ -1,9 +1,8 @@
 # frozen_string_literal: true
 
 require 'sketchup.rb'
-require_relative 'version'
+require_relative '../version'
 require_relative 'pick_geometry'
-require_relative 'space'
 
 module SuDoor
   # 三种画板区域拾取工具（A 选面、B 两点、C 三点）的 SketchUp::Tool 实现。
@@ -11,32 +10,73 @@ module SuDoor
   # 拾取过程中不修改模型几何。
   class PickTool
     MODE_LABELS = { face: '选面', two_points: '两点', three_points: '三点' }.freeze
+    PLANE_LOCKS = {
+      xy: { key: :VK_UP, fallback: 38, label: 'XY 水平面（蓝轴 ↑）' },
+      xz: { key: :VK_LEFT, fallback: 37, label: 'XZ 竖直面（绿轴 ←）' },
+      yz: { key: :VK_RIGHT, fallback: 39, label: 'YZ 竖直面（红轴 →）' }
+    }.freeze
 
-    COLOR_VALID = Sketchup::Color.new(232, 112, 34)
+    COLOR_BLUE = Sketchup::Color.new(2, 132, 199)
+    COLOR_FILL = begin
+      Sketchup::Color.new(14, 165, 233, 34)
+    rescue ArgumentError
+      Sketchup::Color.new(14, 165, 233)
+    end
+    COLOR_ORANGE = Sketchup::Color.new(249, 115, 22)
+    COLOR_GREEN = Sketchup::Color.new(16, 185, 129)
+    COLOR_TEXT = Sketchup::Color.new(15, 23, 42)
     COLOR_INVALID = Sketchup::Color.new(204, 58, 52)
-    COLOR_PREVIEW = Sketchup::Color.new(24, 132, 132)
-    COLOR_BASE = Sketchup::Color.new(232, 112, 34)
-    COLOR_GUIDE = Sketchup::Color.new(90, 90, 90)
 
-    def initialize(mode, on_complete: nil)
+    def initialize(mode, on_complete: nil, on_cancel: nil, on_mode: nil, on_activate: nil, on_deactivate: nil)
       @mode = mode.to_sym
       raise ArgumentError, "不支持的拾取方式：#{mode}" unless MODE_LABELS.key?(@mode)
 
       @on_complete = on_complete
+      @on_cancel = on_cancel
+      @on_mode = on_mode
+      @on_activate = on_activate
+      @on_deactivate = on_deactivate
       reset_state
     end
 
     # ---------------- SketchUp::Tool 回调 ----------------
 
     def activate
+      @model = Sketchup.active_model
       reset_state
       update_prompt
       Sketchup.active_model.active_view.invalidate
+      @on_activate&.call(self)
     end
 
-    def deactivate(view)
+    def deactivate(_view)
+      # 仅通知激活态变化，不在这里切工具或重绘，避免外部切工具时重入。
+      return if @finished
+
+      @finished = true
       clear_hover
-      view.invalidate if view
+      @on_deactivate&.call(self)
+    end
+
+    def onKeyDown(key, _repeat, _flags, view)
+      if @mode == :two_points && !@finished
+        plane = lock_plane_for_key(key)
+        if plane
+          toggle_plane_lock(plane, view)
+          return true
+        end
+      end
+      return false unless key == 9
+
+      modes = MODE_LABELS.keys
+      switch_mode(modes[(modes.index(@mode) + 1) % modes.length], view)
+      true
+    end
+
+    def getMenu(menu)
+      MODE_LABELS.each do |mode, label|
+        menu.add_item(label) { switch_mode(mode, Sketchup.active_model.active_view) }
+      end
     end
 
     def onMouseMove(_flags, x, y, view)
@@ -72,20 +112,36 @@ module SuDoor
     def draw(view)
       return if @finished
 
-      case @mode
-      when :face
-        draw_face_highlight(view)
-      else
-        draw_point_preview(view)
+      begin
+        case @mode
+        when :face
+          draw_face_highlight(view)
+        else
+          draw_point_preview(view)
+        end
+      rescue StandardError => e
+        warn "[su-door] 拾取预览绘制失败：#{e.class}: #{e.message}"
       end
     end
 
     # ---------------- 状态机 ----------------
 
+    def switch_mode(mode, view)
+      return if @finished || !MODE_LABELS.key?(mode)
+
+      @mode = mode
+      reset_state
+      update_prompt
+      view.invalidate
+      @on_mode&.call(mode)
+    end
+
     private
 
     def reset_state
       @points = []
+      @references = []
+      @plane_lock = nil
       @hover_ip = nil
       @hover_point = nil
       @hover_face = nil
@@ -119,7 +175,7 @@ module SuDoor
       @hover_transform = world_tf
       check = PickGeometry.validate_face(face, world_tf)
       if check[:ok]
-        space = PickGeometry.space_from_face(face, camera_up: camera_up(view), transform: world_tf)
+        space = PickGeometry.space_from_face(face, camera_up: camera_up(view), transform: world_tf, view_direction: view.camera.direction)
         if space[:ok]
           @hover_space = space
           @hover_points = PickGeometry.corners_of(space)
@@ -144,17 +200,21 @@ module SuDoor
     def update_point_hover(view, x, y)
       ip = safe_input_point(view, x, y)
       @hover_ip = ip
-      @hover_point = ip && ip.valid? && ip.position ? ip.position : nil
+      point = ip && ip.valid? && ip.position ? ip.position : nil
+      if point && @mode == :two_points && @points.size == 1 && @plane_lock
+        point = PickGeometry.project_to_plane(@points[0], point, @plane_lock)
+      end
+      @hover_point = point
     end
 
     def click_face(view, x, y)
-      face, world_tf = pick_face(view, x, y)
+      face, world_tf, path = pick_face(view, x, y)
       if face.nil? || world_tf.nil?
         update_status('选面：未拾取到有效面，请将鼠标悬停在完整矩形面上再单击', force: true)
         return
       end
 
-      space = PickGeometry.space_from_face(face, camera_up: camera_up(view), transform: world_tf)
+      space = PickGeometry.space_from_face(face, camera_up: camera_up(view), transform: world_tf, view_direction: view.camera.direction)
       unless space[:ok]
         @hover_face = face
         @hover_transform = world_tf
@@ -166,6 +226,7 @@ module SuDoor
         return
       end
 
+      @references = [path.map(&:persistent_id)]
       finish_with_space(space)
     end
 
@@ -176,6 +237,7 @@ module SuDoor
         return
       end
 
+      @references[@points.length] = ip.instance_path&.to_a&.map(&:persistent_id) || []
       point = ip.position
       case @mode
       when :two_points
@@ -193,12 +255,13 @@ module SuDoor
         return
       end
 
-      space = PickGeometry.two_points(@points[0], point, view_direction: view.camera.direction)
+      space = PickGeometry.two_points(@points[0], point, view_direction: view.camera.direction,
+                                                              plane: @plane_lock)
       if space[:ok]
         finish_with_space(space)
       else
         # 仅重取第二点：保留第一个点，等待用户重新点取对角点 2。
-        @hover_point = point
+        @hover_point = @plane_lock ? PickGeometry.project_to_plane(@points[0], point, @plane_lock) : point
         update_status("两点：#{space[:reason]}", force: true)
       end
     end
@@ -233,6 +296,7 @@ module SuDoor
       return false if @mode == :face || @points.empty?
 
       @points.pop
+      @references.pop
       clear_hover
       update_prompt
       true
@@ -241,17 +305,13 @@ module SuDoor
     def finish_with_space(space)
       return if @finished
 
-      depths = Space.measure(Sketchup.active_model, space)
-      space[:depth_forward_mm] = depths[:depth_forward_mm]
-      space[:depth_reverse_mm] = depths[:depth_reverse_mm]
-      space[:flipped] = false
+      region = PickGeometry.region(space, reference_ids: @references.dup)
 
       @finished = true
       clear_hover
-      model = Sketchup.active_model
-      model.select_tool(nil)
+      schedule_select_default
       callback = @on_complete || method(:default_complete)
-      callback.call(space)
+      callback.call(region)
     rescue StandardError => e
       warn "[su-door] 画板区域拾取完成后的处理失败：#{e.class}: #{e.message}\n#{e.backtrace&.first(5)&.join("\n")}"
       UI.messagebox("su-door：处理画板区域失败：#{e.message}")
@@ -264,14 +324,32 @@ module SuDoor
     def cancel_tool
       @finished = true
       clear_hover
-      Sketchup.active_model.select_tool(nil)
+      schedule_select_default
       Sketchup.set_status_text('su-door：已取消拾取')
+      @on_cancel&.call
     rescue StandardError => e
       warn "[su-door] 取消拾取失败：#{e.message}"
     end
 
+    def schedule_select_default
+      model = @model || Sketchup.active_model
+      run = proc do
+        next unless model && model.valid? && Sketchup.active_model == model
+        if model.respond_to?(:tools) && model.tools && model.tools.active_tool &&
+           !model.tools.active_tool.equal?(self)
+          next
+        end
+        model.select_tool(nil)
+      end
+      if defined?(UI) && UI.respond_to?(:start_timer)
+        UI.start_timer(0.0, false) { run.call }
+      else
+        run.call
+      end
+    end
+
     def update_prompt
-      update_status(prompt_text, force: true)
+      update_status("#{prompt_text} · Tab 或右键切换取区方式", force: true)
     end
 
     def prompt_text
@@ -280,10 +358,11 @@ module SuDoor
       when :face
         '选面：将鼠标悬停在完整矩形面上，单击确认（Esc 取消）'
       when :two_points
+        lock = @plane_lock ? " · 已锁定#{PLANE_LOCKS[@plane_lock][:label]}" : ''
         if @points.empty?
-          '两点：单击矩形门板的一角作为对角点 1（Esc 取消）'
+          "两点：单击矩形门板的一角作为对角点 1（↑蓝轴 / ←绿轴 / →红轴 锁平面，Esc 取消）#{lock}"
         else
-          '两点：单击对角点 2，水平投影为宽、沿蓝轴距离为高（Esc 重取第 1 点）'
+          "两点：单击对角点 2，自动识别水平或竖直矩形#{lock}（Esc 重取第 1 点）"
         end
       when :three_points
         case @points.size
@@ -304,9 +383,29 @@ module SuDoor
       Sketchup.set_status_text(text.to_s)
     end
 
+    def virtual_key(name, fallback)
+      return Object.const_get(name) if Object.const_defined?(name)
+      return Sketchup.const_get(name) if defined?(Sketchup) && Sketchup.const_defined?(name)
+
+      fallback
+    end
+
+    def lock_plane_for_key(key)
+      PLANE_LOCKS.each do |plane, info|
+        return plane if key == virtual_key(info[:key], info[:fallback])
+      end
+      nil
+    end
+
+    def toggle_plane_lock(plane, view)
+      @plane_lock = @plane_lock == plane ? nil : plane
+      update_prompt
+      view.invalidate if view
+    end
+
     # ---------------- 拾取辅助 ----------------
 
-    # 返回 [face, world_transform]；只接受 PickHelper 拾取路径中的第一个 Face。
+    # 返回 [face, world_transform, path]；只接受 PickHelper 拾取路径中的第一个 Face。
     # PickHelper#transformation_at 把叶子实体换算到 active_entities 坐标；
     # 在编辑上下文中 SketchUp 的 active_entities API 直接使用世界坐标，因此它就是世界变换。
     def pick_face(view, x, y)
@@ -319,7 +418,7 @@ module SuDoor
         world_tf = ph.transformation_at(i)
         next unless world_tf.is_a?(Geom::Transformation)
 
-        return [leaf, world_tf]
+        return [leaf, world_tf, ph.path_at(i)]
       end
       [nil, nil]
     rescue StandardError => e
@@ -354,44 +453,124 @@ module SuDoor
       points = @hover_points
       return unless points && points.size >= 3
 
-      color = @hover_valid ? COLOR_VALID : COLOR_INVALID
-      draw_loop(view, points, color, @hover_valid ? 3 : 2)
-      draw_markers(view, points, @hover_valid ? 6 : 5, @hover_valid ? COLOR_VALID : COLOR_INVALID)
+      if @hover_valid
+        draw_fill(view, points)
+        draw_loop(view, points, COLOR_BLUE, 4)
+        draw_markers(view, points, 9, COLOR_GREEN)
+        if @hover_space
+          text = dimension_text(@hover_space[:width_mm], @hover_space[:height_mm])
+          draw_centered_label(view, points, text)
+        end
+      else
+        draw_loop(view, points, COLOR_INVALID, 2)
+        draw_markers(view, points, 5, COLOR_INVALID)
+      end
     end
 
     def draw_point_preview(view)
-      draw_markers(view, @points, 9, COLOR_BASE)
-
-      if @hover_point
-        draw_markers(view, [@hover_point], 7, COLOR_GUIDE)
-      end
+      draw_markers(view, @points, 10, COLOR_ORANGE)
+      draw_markers(view, [@hover_point], 9, COLOR_GREEN) if @hover_point
 
       case @mode
       when :two_points
         return unless @points.size == 1 && @hover_point
 
-        preview = PickGeometry.two_points(@points[0], @hover_point, view_direction: view.camera.direction)
+        preview = PickGeometry.two_points(@points[0], @hover_point, view_direction: view.camera.direction,
+                                                                  plane: @plane_lock)
         if preview[:ok]
-          draw_loop(view, PickGeometry.corners_of(preview), COLOR_PREVIEW, 2)
+          draw_region(view, preview)
         else
-          draw_segment(view, @points[0], @hover_point, COLOR_GUIDE, 1)
+          draw_segment(view, @points[0], @hover_point, COLOR_ORANGE, 4)
         end
       when :three_points
         if @points.size == 1 && @hover_point
-          draw_segment(view, @points[0], @hover_point, COLOR_GUIDE, 1)
+          draw_segment(view, @points[0], @hover_point, COLOR_ORANGE, 4)
         elsif @points.size == 2
-          draw_segment(view, @points[0], @points[1], COLOR_BASE, 3)
+          draw_segment(view, @points[0], @points[1], COLOR_ORANGE, 4)
+          draw_base_length_label(view, @points[0], @points[1])
           return unless @hover_point
 
           preview = PickGeometry.three_points(@points[0], @points[1], @hover_point, view_direction: view.camera.direction)
           if preview[:ok]
-            draw_loop(view, PickGeometry.corners_of(preview), COLOR_PREVIEW, 2)
+            draw_region(view, preview)
           else
-            draw_segment(view, @points[0], @hover_point, COLOR_GUIDE, 1)
-            draw_segment(view, @points[1], @hover_point, COLOR_GUIDE, 1)
+            draw_segment(view, @points[0], @hover_point, COLOR_ORANGE, 4)
+            draw_segment(view, @points[1], @hover_point, COLOR_ORANGE, 4)
           end
         end
       end
+    end
+
+    def draw_region(view, space)
+      corners = PickGeometry.corners_of(space)
+      unless @mode == :face
+        draw_fill(view, corners)
+        draw_loop(view, corners, COLOR_BLUE, 4)
+      end
+      width = space[:width_mm]
+      height = space[:height_mm]
+      center = PickGeometry.local_to_world(space, width / 2, height / 2, 0)
+      distance = SuDoor.inch_to_mm(view.pixels_to_model(45, center))
+      tip = PickGeometry.local_to_world(space, width / 2, height / 2, distance)
+      draw_segment(view, center, tip, COLOR_ORANGE, 3)
+      draw_centered_label(view, corners, dimension_text(width, height))
+    end
+
+    def draw_fill(view, points)
+      return unless points && points.size == 4
+
+      view.drawing_color = COLOR_FILL
+      view.line_width = 1
+      view.draw(GL_QUADS, points)
+    end
+
+    def dimension_text(width, height)
+      "外侧  #{SuDoor.format_mm(width)} × #{SuDoor.format_mm(height)} mm"
+    end
+
+    def draw_centered_label(view, corners, text)
+      center_3d = corners_center(corners)
+      return unless center_3d
+
+      draw_screen_text(view, center_3d, text)
+    end
+
+    def draw_base_length_label(view, a, b)
+      midpoint = Geom::Point3d.new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0, (a.z + b.z) / 2.0)
+      dx = b.x - a.x
+      dy = b.y - a.y
+      dz = b.z - a.z
+      length_mm = SuDoor.inch_to_mm(Math.sqrt(dx * dx + dy * dy + dz * dz))
+      draw_screen_text(view, midpoint, "#{SuDoor.format_mm(length_mm)} mm")
+    end
+
+    def draw_screen_text(view, center_3d, text)
+      pt = view.screen_coords(center_3d)
+      return unless finite_screen_point?(pt)
+
+      align = defined?(TextAlignCenter) ? TextAlignCenter : 0
+      view.draw_text(pt, text,
+                     font: 'Microsoft YaHei UI', size: 15, bold: true,
+                     color: COLOR_TEXT, align: align)
+    end
+
+    def corners_center(corners)
+      return nil unless corners && !corners.empty?
+
+      count = corners.size.to_f
+      Geom::Point3d.new(
+        corners.reduce(0.0) { |sum, point| sum + point.x } / count,
+        corners.reduce(0.0) { |sum, point| sum + point.y } / count,
+        corners.reduce(0.0) { |sum, point| sum + point.z } / count
+      )
+    end
+
+    def finite_screen_point?(pt)
+      return false unless pt && pt.respond_to?(:x) && pt.respond_to?(:y)
+
+      [pt.x, pt.y].all? { |value| value.is_a?(Numeric) && value.finite? }
+    rescue StandardError
+      false
     end
 
     def draw_loop(view, points, color, width)

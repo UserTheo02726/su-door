@@ -1,10 +1,9 @@
 # frozen_string_literal: true
 
-require_relative 'version'
+require_relative '../version'
 
 module SuDoor
-  # 画板区域拾取的纯几何计算：A 选面、B 两点、C 三点。
-  # 仅依赖 Geom 类型，不触碰模型实体与界面，便于在 SketchUp 中独立测试。
+  # 拾取时校验 SketchUp 几何，取区完成后只传递可序列化的坐标系。
   module PickGeometry
     TOL_MM = 0.01
     TOL_IN = TOL_MM / SuDoor::MM_PER_INCH
@@ -51,9 +50,10 @@ module SuDoor
         end
       end
 
-      normal = face.normal
-      normal = normal.transform(transform) if transform
-      normal = unit(normal)
+      # 用变换后的两条边求垂线，兼容镜像与非均匀缩放。
+      normal = unit(sub(pts[1], pts[0]).cross(sub(pts[3], pts[0])))
+      reference = transform ? face.normal.transform(transform) : face.normal
+      normal = scale(normal, -1.0) if normal && normal.dot(reference).negative?
       return failure(:face, '所选面法线无效，请换一个面或改用两点/三点方式') unless normal
 
       { ok: true, corners: pts, normal: normal }
@@ -62,11 +62,12 @@ module SuDoor
     # A 选面：由面生成画板区域。“上”方向取矩形自身边方向中最接近参考方向的边：
     # 非水平面以世界 Z 轴在面内的投影为参考，水平面以相机上方向为参考。
     # 只在矩形自身边方向中选“上”，可保证生成区域与所选面完全重合（即使面在平面内旋转过）。
-    def space_from_face(face, camera_up: nil, transform: nil)
+    def space_from_face(face, camera_up: nil, transform: nil, view_direction: nil)
       checked = validate_face(face, transform)
       return checked unless checked[:ok]
 
       n = checked[:normal]
+      n = scale(n, -1.0) if view_direction && n.dot(view_direction).positive?
       up = pick_edge_up(checked[:corners], n, camera_up)
       return failure(:face, '无法确定该面的“上方”方向，请换一个面或改用两点/三点方式') unless up
 
@@ -77,20 +78,45 @@ module SuDoor
       space
     end
 
-    # B 两点：宽取世界 XY 平面投影距离，高取沿模型蓝轴的距离。
+    # 把点投影到经过 first 的锁定平面：xy=水平 XY，xz=竖直 XZ，yz=竖直 YZ。
+    def project_to_plane(first, point, plane)
+      case normalize_plane(plane)
+      when :xy
+        Geom::Point3d.new(point.x, point.y, first.z)
+      when :xz
+        Geom::Point3d.new(point.x, first.y, point.z)
+      when :yz
+        Geom::Point3d.new(first.x, point.y, point.z)
+      else
+        point
+      end
+    end
+
+    # B 两点：自动识别水平 XY 或竖直矩形；plane 可锁定 XY / XZ / YZ 平面。
     # view_direction 为相机视线方向（Camera#direction），默认让门板正面朝向相机。
-    def two_points(p1, p2, view_direction:)
-      w_in = Math.hypot(p2.x - p1.x, p2.y - p1.y)
-      h_in = (p2.z - p1.z).abs
+    def two_points(p1, p2, view_direction:, plane: nil, lock_plane: nil, axis: nil)
+      plane = lock_plane if plane.nil?
+      plane = axis if plane.nil?
+      second = project_to_plane(p1, p2, plane)
+      plane_name = normalize_plane(plane)
+      dx = second.x - p1.x
+      dy = second.y - p1.y
+      dz = second.z - p1.z
+      w_in = Math.hypot(dx, dy)
 
       if w_in <= TOL_IN
-        return failure(:second_point, '两点水平投影重合，门板宽度为零，请重新点取第二点')
-      end
-      if h_in <= TOL_IN
-        return failure(:second_point, '两点等高，门板高度为零，请重新点取第二点')
+        reason = plane_name ? '锁定平面上的两点共线或重合，无法形成矩形，请重新点取第二点' : '两点水平投影重合，门板宽度为零，请重新点取第二点'
+        return failure(:second_point, reason)
       end
 
-      low, high = p1.z <= p2.z ? [p1, p2] : [p2, p1]
+      if dz.abs < 1e-3
+        return horizontal_two_points(p1, second, view_direction) if dx.abs > 1e-3 && dy.abs > 1e-3
+
+        reason = plane_name ? '锁定平面上的两点共线或重合，无法形成矩形，请重新点取第二点' : '两点等高，门板高度为零，请重新点取第二点'
+        return failure(:second_point, reason)
+      end
+
+      low, high = p1.z <= second.z ? [p1, second] : [second, p1]
       h_dir = unit(Geom::Vector3d.new(high.x - low.x, high.y - low.y, 0))
       return failure(:second_point, '两点水平投影重合，门板宽度为零，请重新点取第二点') unless h_dir
 
@@ -98,12 +124,36 @@ module SuDoor
       corners = [
         low,
         add(low, scale(h_dir, w_in)),
-        add(add(low, scale(h_dir, w_in)), scale(Z_AXIS, h_in)),
-        add(low, scale(Z_AXIS, h_in))
+        add(add(low, scale(h_dir, w_in)), scale(Z_AXIS, dz.abs)),
+        add(low, scale(Z_AXIS, dz.abs))
       ]
       n0 = h_dir.cross(Z_AXIS)
       framed = frame_facing_camera(:two_points, corners, Z_AXIS, n0, view_direction)
       framed || failure(:second_point, '无法由两点构造门板区域，请重新点取')
+    end
+
+    def horizontal_two_points(p1, p2, view_direction)
+      z = p1.z
+      min_x, max_x = [p1.x, p2.x].minmax
+      min_y, max_y = [p1.y, p2.y].minmax
+      corners = [
+        Geom::Point3d.new(min_x, min_y, z),
+        Geom::Point3d.new(max_x, min_y, z),
+        Geom::Point3d.new(max_x, max_y, z),
+        Geom::Point3d.new(min_x, max_y, z)
+      ]
+      framed = frame_facing_camera(:two_points, corners, Y_AXIS, Z_AXIS, view_direction)
+      framed || failure(:second_point, '无法由两点构造门板区域，请重新点取')
+    end
+
+    def normalize_plane(plane)
+      return nil if plane.nil?
+
+      case plane.to_s.downcase
+      when 'xy', 'z', 'blue', 'up', 'horizontal' then :xy
+      when 'xz', 'y', 'green', 'left' then :xz
+      when 'yz', 'x', 'red', 'right' then :yz
+      end
     end
 
     # C 三点：P1→P2 为底边，高为 P3 到直线 P1P2 的垂距，向上方向取 P3 所在侧。
@@ -144,19 +194,14 @@ module SuDoor
       end
     end
 
-    # 翻转朝向：保持矩形区域位置与 v 方向不变，翻转法线并同步反向 u，保持右手系。
-    def flip(space)
-      flipped = space.dup
-      width_in = SuDoor.mm_to_inch(space[:width_mm])
-      flipped[:origin] = add(space[:origin], scale(space[:u], width_in))
-      flipped[:u] = scale(space[:u], -1.0)
-      flipped[:n] = scale(space[:n], -1.0)
-      flipped[:corners] = corners_of(flipped)
-      if space[:face_plane]
-        flipped[:face_plane] = { point: space[:face_plane][:point], normal: scale(space[:face_plane][:normal], -1.0) }
-      end
-      flipped[:flipped] = !space[:flipped]
-      flipped
+    def region(space, reference_ids: [])
+      {
+        'mode' => space.fetch(:mode).to_s,
+        'origin_mm' => space.fetch(:origin).to_a.map { |v| SuDoor.inch_to_mm(v) },
+        'u' => space.fetch(:u).to_a.map(&:to_f), 'v' => space.fetch(:v).to_a.map(&:to_f),
+        'n' => space.fetch(:n).to_a.map(&:to_f), 'width_mm' => space.fetch(:width_mm),
+        'height_mm' => space.fetch(:height_mm), 'reference_ids' => reference_ids
+      }
     end
 
     # 世界坐标下的矩形四个角点（左下、右下、右上、左上）。

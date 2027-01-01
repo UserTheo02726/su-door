@@ -3,314 +3,301 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>su-door 柜门生成</title>
+  <title>su-door 门板设计</title>
   <link rel="stylesheet" href="dialog.css">
 </head>
 <body>
-  <div id="app">
+  <div class="app">
+    <!-- Topbar -->
     <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
-            <rect x="4" y="3" width="24" height="26" rx="2.5" stroke="currentColor" stroke-width="2"/>
-            <path d="M16 4v24M5 16h22" stroke="currentColor" stroke-width="1.6" opacity=".65"/>
-            <circle cx="12.5" cy="16" r="1.3" fill="currentColor"/>
-            <circle cx="19.5" cy="16" r="1.3" fill="currentColor"/>
-          </svg>
-        </div>
-        <div class="brand-text">
-          <div class="brand-title">柜门生成器</div>
-          <div class="brand-sub">su-door · 门板、立板与层板排布</div>
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"><g><polygon points="5.6,3.4 18.0,5.2 16.2,18.6 3.8,16.8" fill="#EC4899" fill-opacity="0.22" stroke="#EC4899" stroke-width="1.5" stroke-linejoin="round"/><line x1="7.6" y1="10.8" x2="12.0" y2="7.0" stroke="#EC4899" stroke-opacity="0.45" stroke-width="1.23" stroke-linecap="round"/><circle cx="5.6" cy="3.4" r="1.75" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.38"/><circle cx="16.6" cy="16.6" r="5.3" fill="#ffffff"/><g transform="translate(16.6, 16.6)"><path d="M0,-4.4 L0,-3.1 M0,3.1 L0,4.4 M-4.4,0 L-3.1,0 M3.1,0 L4.4,0 M-3.1,-3.1 L-2.2,-2.2 M2.2,2.2 L3.1,3.1 M3.1,-3.1 L2.2,-2.2 M-2.2,2.2 L-3.1,3.1" stroke="#0284C7" stroke-width="1.42" stroke-linecap="round"/><circle cx="0" cy="0" r="2.75" fill="#ffffff" stroke="#0284C7" stroke-width="1.42"/><circle cx="0" cy="0" r="0.95" fill="#EC4899"/></g></g></svg>
+          </div>
+          <span class="brand-title">门板设计</span>
         </div>
       </div>
-      <div class="area-chip" title="当前拾取到的画板区域">
-        <span class="chip-dot" aria-hidden="true"></span>
-        <span id="area-chip-text">正在读取画板区域…</span>
+
+      <div class="topbar-right">
+        <button type="button" class="btn-close" id="closeBtn" aria-label="关闭窗口" title="关闭窗口">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
     </header>
 
-    <main class="workspace">
-      <!-- 左侧参数栏 -->
-      <aside class="panel left-panel" aria-label="门板参数">
-        <section class="group">
-          <h2>柜体与画板</h2>
-          <div class="field">
-            <label for="cabinet_name">柜体名称</label>
-            <input id="cabinet_name" type="text" maxlength="40" placeholder="留空则自动命名为「柜门 宽×高」" autocomplete="off">
-          </div>
-          <p class="hint">画板区域由拾取确定，界面与计算全部使用毫米（mm）。</p>
-        </section>
-
-        <section class="group">
-          <h2>网格划分</h2>
-          <div class="grid-2">
-            <div class="field">
-              <label for="cols">列数</label>
-              <input id="cols" type="number" min="1" max="9" step="1" inputmode="numeric">
-            </div>
-            <div class="field">
-              <label for="rows">行数</label>
-              <input id="rows" type="number" min="1" max="9" step="1" inputmode="numeric">
-            </div>
-            <div class="field">
-              <label for="blank_top">上留空</label>
-              <div class="unit-input">
-                <input id="blank_top" type="number" step="0.1" inputmode="decimal">
-                <span>mm</span>
-              </div>
-            </div>
-            <div class="field">
-              <label for="blank_bottom">下留空</label>
-              <div class="unit-input">
-                <input id="blank_bottom" type="number" step="0.1" inputmode="decimal">
-                <span>mm</span>
-              </div>
-            </div>
-          </div>
-          <p class="hint">行从上到下、列从左到右编号；列宽与行高可在预览下方逐项调整。</p>
-        </section>
-
-        <section class="group">
-          <h2>安装与门板</h2>
-          <div class="field">
-            <span class="label">安装方式</span>
-            <div class="segmented" role="radiogroup" aria-label="安装方式">
-              <label>
-                <input id="mount_overlay" type="radio" name="mount" value="overlay">
-                <span>外盖</span>
-              </label>
-              <label>
-                <input id="mount_inset" type="radio" name="mount" value="inset">
-                <span>内嵌</span>
-              </label>
-            </div>
-          </div>
-          <div class="grid-2 mt-8">
-            <div class="field">
-              <label for="inset_depth">内嵌深度</label>
-              <div class="unit-input">
-                <input id="inset_depth" type="number" step="0.1" inputmode="decimal">
-                <span>mm</span>
-              </div>
-            </div>
-            <div class="field">
-              <label for="door_thickness">门板厚度</label>
-              <div class="unit-input">
-                <input id="door_thickness" type="number" step="0.1" inputmode="decimal">
-                <span>mm</span>
-              </div>
-            </div>
-          </div>
-          <p class="hint">外盖门板凸出画板平面；内嵌门板退入画板平面后方，退入量由「内嵌深度」决定。</p>
-        </section>
-
-        <section class="group">
-          <h2>外盖延伸</h2>
-          <p class="hint mb-8">仅外盖生效：门板沿画板四边向外延伸的覆盖量；内嵌时延伸按 0 计算。</p>
-          <div class="grid-4">
-            <div class="field">
-              <label for="extension_top">上</label>
-              <input id="extension_top" type="number" step="0.1" inputmode="decimal">
-            </div>
-            <div class="field">
-              <label for="extension_right">右</label>
-              <input id="extension_right" type="number" step="0.1" inputmode="decimal">
-            </div>
-            <div class="field">
-              <label for="extension_bottom">下</label>
-              <input id="extension_bottom" type="number" step="0.1" inputmode="decimal">
-            </div>
-            <div class="field">
-              <label for="extension_left">左</label>
-              <input id="extension_left" type="number" step="0.1" inputmode="decimal">
-            </div>
-          </div>
-        </section>
-
-        <section class="group">
-          <h2>预留间隙</h2>
-          <div class="grid-4">
-            <div class="field">
-              <label for="gap_top">上</label>
-              <input id="gap_top" type="number" step="0.1" inputmode="decimal">
-            </div>
-            <div class="field">
-              <label for="gap_right">右</label>
-              <input id="gap_right" type="number" step="0.1" inputmode="decimal">
-            </div>
-            <div class="field">
-              <label for="gap_bottom">下</label>
-              <input id="gap_bottom" type="number" step="0.1" inputmode="decimal">
-            </div>
-            <div class="field">
-              <label for="gap_left">左</label>
-              <input id="gap_left" type="number" step="0.1" inputmode="decimal">
-            </div>
-          </div>
-          <p class="hint">门板与画板边缘、相邻门板之间的安装间隙；内部相邻间隙取两侧间隙的平均值。</p>
-        </section>
-
-        <section class="group">
-          <h2>立板与层板</h2>
-          <div class="grid-2">
-            <div class="field">
-              <label for="depth">总深</label>
-              <div class="unit-input">
-                <input id="depth" type="number" step="0.1" inputmode="decimal">
-                <span>mm</span>
-              </div>
-            </div>
-            <div class="field">
-              <label for="divider_thickness">板件厚度</label>
-              <div class="unit-input">
-                <input id="divider_thickness" type="number" step="0.1" inputmode="decimal">
-                <span>mm</span>
-              </div>
-            </div>
-          </div>
-          <div class="field mt-8">
-            <label for="divider_depth">立板 / 层板深度</label>
-            <div class="unit-input">
-              <input id="divider_depth" type="number" step="0.1" inputmode="decimal">
-              <span>mm</span>
-            </div>
-          </div>
-          <label class="checkbox mt-8" for="smart_depth">
-            <input id="smart_depth" type="checkbox">
-            <span>智能深度：立板 / 层板深度自动跟随总深</span>
-          </label>
-          <p class="hint">总深默认由向柜内发射的探测射线估算；未探测到时回退为 550 mm，可随时手动修改。立板与层板共用厚度与深度。</p>
-        </section>
-
-        <section class="group">
-          <h2>封边设置</h2>
-          <details class="subdetails" open>
-            <summary>门板封边（上 / 右 / 下 / 左，mm）</summary>
-            <div class="grid-4">
-              <div class="field">
-                <label for="edge_band_door_top">上</label>
-                <input id="edge_band_door_top" type="number" step="0.1" inputmode="decimal">
-              </div>
-              <div class="field">
-                <label for="edge_band_door_right">右</label>
-                <input id="edge_band_door_right" type="number" step="0.1" inputmode="decimal">
-              </div>
-              <div class="field">
-                <label for="edge_band_door_bottom">下</label>
-                <input id="edge_band_door_bottom" type="number" step="0.1" inputmode="decimal">
-              </div>
-              <div class="field">
-                <label for="edge_band_door_left">左</label>
-                <input id="edge_band_door_left" type="number" step="0.1" inputmode="decimal">
-              </div>
-            </div>
-          </details>
-          <details class="subdetails">
-            <summary>板件封边（上 / 右 / 下 / 左，mm）</summary>
-            <div class="grid-4">
-              <div class="field">
-                <label for="edge_band_board_top">上</label>
-                <input id="edge_band_board_top" type="number" step="0.1" inputmode="decimal">
-              </div>
-              <div class="field">
-                <label for="edge_band_board_right">右</label>
-                <input id="edge_band_board_right" type="number" step="0.1" inputmode="decimal">
-              </div>
-              <div class="field">
-                <label for="edge_band_board_bottom">下</label>
-                <input id="edge_band_board_bottom" type="number" step="0.1" inputmode="decimal">
-              </div>
-              <div class="field">
-                <label for="edge_band_board_left">左</label>
-                <input id="edge_band_board_left" type="number" step="0.1" inputmode="decimal">
-              </div>
-            </div>
-          </details>
-          <p class="hint">封边参数写入对应板件的 su-door 属性，第一版不改变几何尺寸。</p>
-        </section>
-      </aside>
-
-      <!-- 中间预览与排布编辑 -->
-      <section class="panel center-panel" aria-label="排布预览">
-        <div class="preview-head">
-          <div>
-            <h2>排布预览</h2>
-            <p class="hint" id="preview-sub">点击门板切换开门方向</p>
-          </div>
-          <div class="view-switch" role="tablist" aria-label="预览内容">
-            <button type="button" class="view-tab active" id="tab-doors" data-view="doors" role="tab" aria-selected="true">门板</button>
-            <button type="button" class="view-tab" id="tab-boards" data-view="boards" role="tab" aria-selected="false">板件</button>
-          </div>
+    <!-- Left Parameter Sidebar -->
+    <aside class="sidebar">
+      <!-- 0. 拾取矩形面 -->
+      <section class="section">
+        <div class="section-head">
+          <h2 class="section-title">拾取矩形面</h2>
+          <span class="unit-tag">点击重选</span>
         </div>
-
-        <div class="priority-bar" id="priority-bar"></div>
-
-        <div class="plan-stage" id="plan-stage">
-          <div class="plan-canvas" id="plan-canvas"></div>
-          <div class="plan-overlay" id="plan-overlay" hidden></div>
+        <div class="pick-tool-group" role="group" aria-label="拾取矩形面方式">
+          <button type="button" class="pick-btn active" id="pickFaceBtn" title="在模型中直接选中一个矩形面">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g><polygon points="7,3.5 19.5,5.5 17,20.5 4.5,18.5" fill="#EC4899" fill-opacity="0.22" stroke="#EC4899" stroke-width="1.5" stroke-linejoin="round"/><line x1="8.8" y1="12.4" x2="13.6" y2="8.0" stroke="#EC4899" stroke-opacity="0.45" stroke-width="1.23" stroke-linecap="round"/><line x1="10.8" y1="15.8" x2="16.0" y2="11.0" stroke="#EC4899" stroke-opacity="0.35" stroke-width="1.23" stroke-linecap="round"/><circle cx="7" cy="3.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="19.5" cy="5.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="17" cy="20.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="4.5" cy="18.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/></g></svg>
+            <span>选中矩形面</span>
+          </button>
+          <button type="button" class="pick-btn" id="pickDiagBtn" title="在模型中拾取对角两点确定矩形">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g><polygon points="7,3.5 19.5,5.5 17,20.5 4.5,18.5" fill="none" stroke="#0284C7" stroke-opacity="0.48" stroke-width="1.23" stroke-dasharray="2.4 2.1" stroke-linejoin="round"/><line x1="4.5" y1="18.5" x2="19.5" y2="5.5" stroke="#EC4899" stroke-width="1.5" stroke-linecap="round"/><circle cx="4.5" cy="18.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="19.5" cy="5.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/></g></svg>
+            <span>拾取对角点</span>
+          </button>
+          <button type="button" class="pick-btn" id="pick3PtBtn" title="在模型中依次拾取三点定矩形">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g><polyline points="4.5,18.5 7,3.5 19.5,5.5" fill="none" stroke="#0284C7" stroke-opacity="0.48" stroke-width="1.23" stroke-dasharray="2.4 2.1" stroke-linecap="round" stroke-linejoin="round"/><polyline points="4.5,18.5 17,20.5 19.5,5.5" fill="none" stroke="#EC4899" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.5" cy="18.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="17" cy="20.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="19.5" cy="5.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/></g></svg>
+            <span>三点定矩形</span>
+          </button>
         </div>
-
-        <div class="editor-block">
-          <div class="editor-row" id="col-size-row"></div>
-          <div class="editor-row" id="row-size-row"></div>
-        </div>
-
-        <div class="board-controls" id="board-controls"></div>
       </section>
 
-      <!-- 右侧摘要与配置 -->
-      <aside class="panel right-panel" aria-label="摘要与配置">
-        <div class="message-panel" id="message-panel" hidden></div>
-
-        <section class="group">
-          <h2>画板区域</h2>
-          <dl class="summary-list" id="space-summary"></dl>
-        </section>
-
-        <section class="group">
-          <h2>朝向</h2>
-          <div class="orientation-box">
-            <div class="orientation-info" id="orientation-info"></div>
-            <button type="button" class="btn btn-ghost btn-small" id="btn-flip">翻转朝向</button>
+      <!-- 1. 行列布局 -->
+      <section class="section">
+        <div class="section-head">
+          <h2 class="section-title">行列布局</h2>
+          <button type="button" class="btn-link" id="equalizeBtn">恢复均分</button>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label class="field-label" for="colsInput">列数</label>
+            <div class="stepper">
+              <button type="button" id="colsDecBtn" aria-label="减少列数">−</button>
+              <input type="text" id="colsInput" class="num" value="2" />
+              <button type="button" id="colsIncBtn" aria-label="增加列数">+</button>
+            </div>
           </div>
-          <p class="hint">外法线决定门板凸出（外盖）或退入（内嵌）的方向；翻转后「总深」切换为反侧探测值或 550 mm。</p>
-        </section>
-
-        <section class="group">
-          <h2>生成摘要</h2>
-          <dl class="summary-list" id="layout-summary"></dl>
-        </section>
-
-        <section class="group">
-          <h2>配置</h2>
-          <div class="config-row">
-            <select id="config-select" aria-label="已保存的配置"></select>
-            <button type="button" class="btn btn-ghost btn-small" id="btn-load">载入</button>
-            <button type="button" class="btn btn-ghost btn-small btn-danger-ghost" id="btn-delete">删除</button>
+          <div class="field">
+            <label class="field-label" for="rowsInput">行数</label>
+            <div class="stepper">
+              <button type="button" id="rowsDecBtn" aria-label="减少行数">−</button>
+              <input type="text" id="rowsInput" class="num" value="1" />
+              <button type="button" id="rowsIncBtn" aria-label="增加行数">+</button>
+            </div>
           </div>
-          <div class="config-row">
-            <input id="config-name" type="text" maxlength="30" placeholder="配置名称，如「标准外盖」" autocomplete="off">
-            <button type="button" class="btn btn-ghost btn-small" id="btn-save">保存</button>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label class="field-label" for="topClearanceInput">上留空</label>
+            <input type="text" id="topClearanceInput" class="num-input num" value="0" title="支持负数与四则算式（正数向内留空，负数向外加长）" />
           </div>
-          <p class="hint">保存网格、安装、延伸、间隙、板厚与封边等参数；柜体名称与开门方向不随配置保存。</p>
-        </section>
-      </aside>
+          <div class="field">
+            <label class="field-label" for="bottomClearanceInput">下留空</label>
+            <input type="text" id="bottomClearanceInput" class="num-input num" value="0" title="支持负数与四则算式（正数向内留空，负数向外加长）" />
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 门板规格 -->
+      <section class="section">
+        <div class="section-head">
+          <h2 class="section-title">门板规格</h2>
+          <span class="unit-tag">单位 mm</span>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label class="field-label" for="thicknessInput">门板厚度</label>
+            <input type="text" id="thicknessInput" class="num-input num" value="18" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="offsetInput">
+              <span>进退量</span>
+              <span class="field-hint">+外 −内</span>
+            </label>
+            <input type="text" id="offsetInput" class="num-input num" value="0" title="默认 0，背面贴拾取面，向外长出厚度。向内退一板厚可填 −厚度（如 -18）" />
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 覆盖与留缝 -->
+      <section class="section">
+        <div class="section-head">
+          <h2 class="section-title">覆盖与留缝</h2>
+          <button type="button" class="btn-link" id="toggleSplitGapBtn">横竖缝分设</button>
+        </div>
+
+        <div class="compass-row">
+          <!-- 盖板延伸罗盘 -->
+          <div class="compass-box">
+            <div class="compass-head">
+              <span>盖板延伸</span>
+              <label class="link-check" id="extLinkLabel">
+                <input type="checkbox" id="extLinkedCheck" checked />
+                <span>联动</span>
+              </label>
+            </div>
+            <div class="compass-grid">
+              <input type="text" id="extTop" class="num-input num compass-top" value="0" aria-label="上延伸" title="支持正负数与四则算式（+外扩 −内收）" />
+              <input type="text" id="extLeft" class="num-input num compass-left" value="0" aria-label="左延伸" />
+              <div class="compass-center compass-center-dot" aria-hidden="true"></div>
+              <input type="text" id="extRight" class="num-input num compass-right" value="0" aria-label="右延伸" />
+              <input type="text" id="extBottom" class="num-input num compass-bottom" value="0" aria-label="下延伸" />
+            </div>
+          </div>
+
+          <div class="compass-divider"></div>
+
+          <!-- 预留间隙罗盘 -->
+          <div class="compass-box">
+            <div class="compass-head">
+              <span>预留间隙</span>
+              <label class="link-check">
+                <input type="checkbox" id="gapLinkedCheck" checked />
+                <span>联动</span>
+              </label>
+            </div>
+            <div class="compass-grid">
+              <input type="text" id="gapTop" class="num-input num compass-top" value="2" aria-label="上预留间隙" />
+              <input type="text" id="gapLeft" class="num-input num compass-left" value="2" aria-label="左预留间隙" />
+              <input type="text" id="innerGapInput" class="num-input num compass-center compass-center-gap" value="2" aria-label="门间缝" title="门间缝（独立于四边联动）" />
+              <input type="text" id="gapRight" class="num-input num compass-right" value="2" aria-label="右预留间隙" />
+              <input type="text" id="gapBottom" class="num-input num compass-bottom" value="2" aria-label="下预留间隙" />
+            </div>
+          </div>
+        </div>
+
+        <div class="gap-legend" id="gapLegendRow">
+          <span><span class="blue-dot"></span>中间值为门间缝</span>
+          <span>支持四则算式</span>
+        </div>
+
+        <div class="split-gap-box" id="splitGapBox" style="display:none">
+          <div class="field">
+            <label class="field-label" for="hGapInput">横缝（扣高度）</label>
+            <input type="text" id="hGapInput" class="num-input num" value="2" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="vGapInput">竖缝（扣宽度）</label>
+            <input type="text" id="vGapInput" class="num-input num" value="2" />
+          </div>
+        </div>
+
+        <div class="cover-summary" id="coverSummary">
+          <span class="cover-dot"></span>
+          <span id="coverSummaryText" class="num">相对拾取面：四边各 −2 mm</span>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Right Workspace -->
+    <main class="workspace">
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <span class="toolbar-title">正面预览</span>
+          <span class="mode-pill" id="layoutModePill">2 列 × 1 行</span>
+          <span class="frame-badge num" id="frameSizeBadge"></span>
+        </div>
+        <div class="toolbar-right">
+          <button type="button" class="btn btn-icon" id="undoBtn" disabled title="撤销面板编辑 (Ctrl+Z)" aria-label="撤销">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+          </button>
+          <button type="button" class="btn btn-icon" id="redoBtn" disabled title="重做面板编辑 (Ctrl+Y)" aria-label="重做">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 14 5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>
+          </button>
+          <span class="v-sep"></span>
+          <div class="zoom-group">
+            <button type="button" id="zoomOutBtn" aria-label="缩小">−</button>
+            <span class="zoom-val num" id="zoomVal">100%</span>
+            <button type="button" id="zoomInBtn" aria-label="放大">+</button>
+            <button type="button" id="zoomFitBtn">适配</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Canvas Stage -->
+      <div class="canvas-stage" id="canvasStage">
+        <div class="toast-bar" id="toastBar" role="status" aria-live="polite"></div>
+
+        <div class="board-wrap" id="boardWrap">
+          <button type="button" class="select-all-btn" id="selectAllBtn">全选格子</button>
+          <div class="board-frame" id="boardFrame"></div>
+        </div>
+
+        <div class="stage-picked-badge num" id="stagePickedBadge">拾取面 900 × 720 mm</div>
+
+        <!-- Door Settings Popover -->
+        <div class="popover" id="doorPopover" role="dialog" aria-label="门扇设置">
+          <div class="popover-head">
+            <div>
+              <span class="popover-title">门扇设置</span>
+              <span class="popover-sub" id="popoverSub">第 1 行 · 第 1 列</span>
+            </div>
+            <button type="button" class="btn-close" id="popoverCloseBtn" aria-label="关闭门扇设置">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+          <div class="swing-cards" id="swingCards"></div>
+          <div class="popover-note">粗边为铰链侧，选择后只改这一扇。</div>
+          <div class="popover-dims">
+            <div class="field">
+              <label class="field-label" id="popWidthLabel" for="popWidthInput">宽度 (mm)</label>
+              <div class="dim-lock-group">
+                <input type="text" id="popWidthInput" class="num" />
+                <button type="button" class="lock-btn" id="popWidthLockBtn" aria-label="锁定宽度">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <rect x="4" y="11" width="16" height="10" rx="2"/>
+                    <path class="shackle-open" d="M7 11V7a5 5 0 0 1 10 0"/>
+                    <path class="shackle-closed" d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label" id="popHeightLabel" for="popHeightInput">高度 (mm)</label>
+              <div class="dim-lock-group">
+                <input type="text" id="popHeightInput" class="num" />
+                <button type="button" class="lock-btn" id="popHeightLockBtn" aria-label="锁定高度">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <rect x="4" y="11" width="16" height="10" rx="2"/>
+                    <path class="shackle-open" d="M7 11V7a5 5 0 0 1 10 0"/>
+                    <path class="shackle-closed" d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Context Action Bar -->
+      <div class="context-bar" id="contextBar"></div>
     </main>
 
-    <footer class="footer">
-      <div class="footer-note">
-        <span class="version-tag" id="version-tag">su-door</span>
-        所有尺寸单位：毫米（mm） · 生成结果自动成组，可单步撤销
+    <!-- Fixed Bottom Bar -->
+    <footer class="bottombar">
+      <div class="bottom-left">
+        <select class="preset-select" id="presetSelect" aria-label="选择配置">
+          <option value="">选择配置</option>
+        </select>
+        <button type="button" class="btn" id="savePresetBtn">保存配置</button>
+        <button type="button" class="btn btn-icon" id="morePresetBtn" title="删除自定义配置" aria-label="更多配置操作">⋯</button>
       </div>
-      <div class="footer-actions">
-        <button type="button" class="btn btn-secondary" id="btn-cancel">取消</button>
-        <button type="button" class="btn btn-primary" id="btn-confirm">确定生成</button>
+
+      <div class="bottom-mid">
+        <span class="stats-text num" id="statsText">已布置 <strong>2</strong> 扇</span>
+      </div>
+
+      <div class="bottom-right">
+        <button type="button" class="btn btn-danger" id="cancelBtn" style="height:40px;padding:0 18px;font-size:14px">取消</button>
+        <button type="button" class="btn btn-primary" id="generateBtn">生成 2 扇</button>
       </div>
     </footer>
   </div>
 
-  <div id="boot-error" class="boot-error" hidden></div>
+  <!-- Universal In-Page Modal -->
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <span class="modal-title" id="modalTitle">标题</span>
+        <button type="button" class="btn-close" id="modalCloseBtn" aria-label="关闭弹窗">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot"></div>
+    </div>
+  </div>
 
+  <script src="bridge.js"></script>
+  <script src="canvas.js"></script>
   <script src="dialog.js"></script>
 </body>
 </html>

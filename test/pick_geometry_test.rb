@@ -2,7 +2,7 @@
 
 require_relative 'test_helper'
 
-T = SuDoorTest unless defined?(T)
+require_relative '../su_door/host/pick_geometry'
 
 def face_with_transform(model, transform: nil)
   group = model.entities.add_group
@@ -243,6 +243,89 @@ T.test('B 两点：误差小于 0.01mm 视为零宽/零高') do
   T.assert_equal(:second_point, res_h[:step])
 end
 
+T.test('B 两点：等高且水平两轴均有跨度时生成水平 XY 矩形，法线朝向相机') do
+  p1 = T.mm_point(100, 200, 500)
+  p2 = T.mm_point(700, 1000, 500)
+  res = SuDoor::PickGeometry.two_points(p1, p2, view_direction: T.vec(0, 0, -1))
+  T.assert(res[:ok], res[:reason].to_s)
+  T.assert_equal(:two_points, res[:mode])
+  T.assert_in_delta(600.0, res[:width_mm], 0.01)
+  T.assert_in_delta(800.0, res[:height_mm], 0.01)
+  T.assert(T.v_close?(res[:u], T.vec(1, 0, 0), 1e-6), '宽度方向应沿红轴 +X')
+  T.assert(T.v_close?(res[:v], T.vec(0, 1, 0), 1e-6), '高度方向应沿绿轴 +Y')
+  T.assert(T.v_close?(res[:n], T.vec(0, 0, 1), 1e-6), '相机在 +Z 侧时法线应为 +Z')
+  T.assert_in_delta(500.0, SuDoor.inch_to_mm(res[:origin].z), 0.01)
+  expected = [
+    T.mm_point(100, 200, 500), T.mm_point(700, 200, 500),
+    T.mm_point(700, 1000, 500), T.mm_point(100, 1000, 500)
+  ]
+  T.assert(T.same_point_set?(SuDoor::PickGeometry.corners_of(res), expected))
+
+  below = SuDoor::PickGeometry.two_points(p1, p2, view_direction: T.vec(0, 0, 1))
+  T.assert(below[:ok], below[:reason].to_s)
+  T.assert(T.v_close?(below[:n], T.vec(0, 0, -1), 1e-6), '相机在 -Z 侧时法线应为 -Z')
+  T.assert(T.same_point_set?(SuDoor::PickGeometry.corners_of(res), SuDoor::PickGeometry.corners_of(below)),
+           '两侧观察时水平矩形位置不变，仅正反面翻转')
+end
+
+T.test('B 两点：方向键锁平面 XY 将第二点投影到 z=p1.z 并生成水平矩形') do
+  p1 = T.mm_point(100, 200, 300)
+  raw = T.mm_point(700, 600, 900)
+  res = SuDoor::PickGeometry.two_points(p1, raw, view_direction: T.vec(0, 0, -1), plane: :xy)
+  T.assert(res[:ok], res[:reason].to_s)
+  T.assert_in_delta(600.0, res[:width_mm], 0.01)
+  T.assert_in_delta(400.0, res[:height_mm], 0.01)
+  T.assert(T.v_close?(res[:n], T.vec(0, 0, 1), 1e-6))
+  SuDoor::PickGeometry.corners_of(res).each do |corner|
+    T.assert_in_delta(300.0, SuDoor.inch_to_mm(corner.z), 0.01)
+  end
+  projected = SuDoor::PickGeometry.project_to_plane(p1, raw, :xy)
+  T.assert(T.p_close?(projected, T.mm_point(700, 600, 300)))
+end
+
+T.test('B 两点：方向键锁平面 XZ 将第二点投影到 y=p1.y 并生成竖直矩形') do
+  p1 = T.mm_point(100, 200, 300)
+  raw = T.mm_point(700, 900, 800)
+  res = SuDoor::PickGeometry.two_points(p1, raw, view_direction: T.vec(0, 1, 0), plane: :xz)
+  T.assert(res[:ok], res[:reason].to_s)
+  T.assert_in_delta(600.0, res[:width_mm], 0.01)
+  T.assert_in_delta(500.0, res[:height_mm], 0.01)
+  T.assert(T.v_close?(res[:v], T.vec(0, 0, 1), 1e-6))
+  T.assert_in_delta(1.0, res[:n].y.abs, 1e-6)
+  SuDoor::PickGeometry.corners_of(res).each do |corner|
+    T.assert_in_delta(200.0, SuDoor.inch_to_mm(corner.y), 0.01)
+  end
+end
+
+T.test('B 两点：方向键锁平面 YZ 将第二点投影到 x=p1.x 并生成竖直矩形') do
+  p1 = T.mm_point(100, 200, 300)
+  raw = T.mm_point(800, 700, 900)
+  res = SuDoor::PickGeometry.two_points(p1, raw, view_direction: T.vec(-1, 0, 0), plane: :yz)
+  T.assert(res[:ok], res[:reason].to_s)
+  T.assert_in_delta(500.0, res[:width_mm], 0.01)
+  T.assert_in_delta(600.0, res[:height_mm], 0.01)
+  T.assert(T.v_close?(res[:v], T.vec(0, 0, 1), 1e-6))
+  T.assert_in_delta(1.0, res[:n].x.abs, 1e-6)
+  SuDoor::PickGeometry.corners_of(res).each do |corner|
+    T.assert_in_delta(100.0, SuDoor.inch_to_mm(corner.x), 0.01)
+  end
+end
+
+T.test('B 两点：锁平面后重合或共线仍拒绝') do
+  p1 = T.mm_point(100, 200, 300)
+  cases = [
+    [:xy, T.mm_point(100, 600, 900), T.vec(0, 0, -1)],
+    [:xz, T.mm_point(800, 200, 300), T.vec(0, 1, 0)],
+    [:yz, T.mm_point(800, 200, 900), T.vec(-1, 0, 0)]
+  ]
+  cases.each do |plane, raw, view|
+    res = SuDoor::PickGeometry.two_points(p1, raw, view_direction: view, plane: plane)
+    T.assert(!res[:ok], "#{plane} 退化情况应被拒绝")
+    T.assert_equal(:second_point, res[:step])
+    T.assert(res[:reason].include?('共线') || res[:reason].include?('重合'), res[:reason].inspect)
+  end
+end
+
 # ---------------- C 三点 ----------------
 
 T.test('C 三点：前两点定底边，第三点定高（取到直线的垂距）') do
@@ -323,27 +406,15 @@ T.test('C 三点：底边在斜面上时 u 沿底边、v 为面内垂线，宽�
   T.assert_in_delta(0.0, res[:n].dot(res[:v]), 1e-9)
 end
 
-# ---------------- 翻转朝向 ----------------
-
-T.test('翻转朝向：区域位置与四角不变，法线取反、u 反向，右手系保持') do
+T.test('序列化取区保留相机定向、正交轴与世界四角') do
   res = SuDoor::PickGeometry.two_points(T.mm_point(0, 0, 0), T.mm_point(800, 600, 1400), view_direction: T.vec(0, 1, 0))
   T.assert(res[:ok], res[:reason].to_s)
-  flipped = SuDoor::PickGeometry.flip(res)
-  T.assert_in_delta(res[:width_mm], flipped[:width_mm], 1e-9)
-  T.assert_in_delta(res[:height_mm], flipped[:height_mm], 1e-9)
-  T.assert(T.v_close?(flipped[:n], res[:n].reverse, 1e-9), '法线应取反')
-  T.assert(T.v_close?(flipped[:u], res[:u].reverse, 1e-9), 'u 应反向')
-  T.assert(T.v_close?(flipped[:v], res[:v], 1e-9), 'v 保持不变')
-  # 右手系：u × v = n
-  cross = flipped[:u].cross(flipped[:v])
-  T.assert(T.v_close?(cross, flipped[:n], 1e-6), '翻转后应保持 u × v = n')
-  T.assert(T.same_point_set?(SuDoor::PickGeometry.corners_of(res), SuDoor::PickGeometry.corners_of(flipped)),
-           '翻转后矩形四角位置应保持不变')
-  # 翻转两次还原
-  back = SuDoor::PickGeometry.flip(flipped)
-  T.assert(T.v_close?(back[:n], res[:n], 1e-9), '翻转两次法线还原')
-  T.assert(T.v_close?(back[:u], res[:u], 1e-9), '翻转两次 u 还原')
-  T.assert(T.p_close?(back[:origin], res[:origin]), '翻转两次原点还原')
+  region = SuDoor::PickGeometry.region(res)
+  T.assert(!region.key?('flipped'))
+  T.assert(T.v_close?(Geom::Vector3d.new(region['n']), res[:n]))
+  tf = SuDoor::Builder.world_transformation(region)
+  corners = T.rect_points(0, 0, region['width_mm'], region['height_mm']).map { |pt| pt.transform(tf) }
+  T.assert(T.same_point_set?(SuDoor::PickGeometry.corners_of(res), corners))
 end
 
 T.test('局部坐标到世界坐标：与 corners_of 一致') do
