@@ -25,6 +25,8 @@ T.test('延伸 18 mm 生成单层实体总组，无材质与开向线，属性�
     container = model.selection.grep(Sketchup::Group).fetch(0)
     T.assert_equal('门板组', container.name)
     T.assert_equal(nil, container.material)
+    T.assert_equal(120, container.definition.behavior.no_scale_mask)
+    T.assert_equal(SuDoor::Builder::DOOR_NO_SCALE_MASK, container.definition.behavior.no_scale_mask)
     doors = container.entities.grep(Sketchup::Group)
     T.assert_equal(6, doors.size)
     T.assert_equal(doors.size, container.entities.size)
@@ -70,6 +72,43 @@ T.test('延伸 18 mm 生成单层实体总组，无材质与开向线，属性�
   T.assert_equal(before_materials, model.materials.size)
   T.assert_equal(before_layers, model.layers.size)
   T.assert(doors.none?(&:valid?))
+end
+
+T.test('斜向拾取面下总组局部三轴与拾取面一致且门板只平移定位') do
+  base = T.region
+  u = [0.6, 0.8, 0.0]
+  v = [-0.8, 0.6, 0.0]
+  n = [0.0, 0.0, 1.0]
+  region = base.merge('u' => u, 'v' => v, 'n' => n)
+  session = SuDoor::Session.new(region)
+  expected = SuDoor::Builder.world_transformation(region)
+  T.build(session)
+  begin
+    container = Sketchup.active_model.selection.grep(Sketchup::Group).fetch(0)
+    T.assert_equal(120, container.definition.behavior.no_scale_mask)
+    T.assert_equal(SuDoor::Builder::DOOR_NO_SCALE_MASK, container.definition.behavior.no_scale_mask)
+    actual = container.transformation
+    T.assert(T.p_close?(actual.origin, expected.origin))
+    %i[xaxis yaxis zaxis].each do |axis_name|
+      actual_axis = actual.public_send(axis_name)
+      expected_axis = expected.public_send(axis_name)
+      T.assert_in_delta(expected_axis.x, actual_axis.x, 1e-9)
+      T.assert_in_delta(expected_axis.y, actual_axis.y, 1e-9)
+      T.assert_in_delta(expected_axis.z, actual_axis.z, 1e-9)
+    end
+    identity_axes = { xaxis: [1.0, 0.0, 0.0], yaxis: [0.0, 1.0, 0.0], zaxis: [0.0, 0.0, 1.0] }
+    container.entities.grep(Sketchup::Group).each do |door|
+      identity_axes.each do |axis_name, expected_values|
+        axis = door.transformation.public_send(axis_name)
+        [axis.x, axis.y, axis.z].zip(expected_values).each do |actual_value, expected_value|
+          T.assert_in_delta(expected_value, actual_value, 1e-9)
+        end
+      end
+      T.assert_equal(120, door.definition.behavior.no_scale_mask)
+    end
+  ensure
+    Sketchup.undo
+  end
 end
 
 T.test('精确值写入属性，门板与预览同宽') do

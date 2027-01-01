@@ -49,13 +49,17 @@ module SuDoor
       begin
         target_entities = model.active_entities
         container = nil
+        door_frame = frame
         if target_entities.respond_to?(:add_group)
           container = target_entities.add_group
           container.name = '门板组'
+          container.transformation = frame
+          container.definition.behavior.no_scale_mask = DOOR_NO_SCALE_MASK
           target_entities = container.entities
+          door_frame = Geom::Transformation.new
         end
         doors.each do |door|
-          group = add_door(target_entities, frame, door, nil)
+          group = add_door(target_entities, door_frame, door, nil)
           write_attributes(group, door, batch)
           groups << group
         end
