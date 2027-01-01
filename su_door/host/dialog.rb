@@ -47,6 +47,10 @@ module SuDoor
         @generating = false
         @invalid = {}
         @pending = nil
+        @last_pick_mode = pick_mode_from_region(region)
+        @picker_mode = nil
+        @waiting_pick = false
+        @pick_seq = nil
       end
 
       def open
@@ -87,7 +91,8 @@ module SuDoor
       end
 
       def request(data)
-        return if @closed || @generating || @picker
+        return if @closed || @generating
+        return if @picker && !@waiting_pick
 
         seq = data.fetch('seq')
         return unless seq.is_a?(Integer) && seq > @last_seq
@@ -96,6 +101,11 @@ module SuDoor
         raise Rejected.new('stale', 'revision') unless data['revision'] == panel_state['revision']
 
         intent = data.fetch('intent')
+        if @waiting_pick
+          raise Rejected.new('pending', 'grid') unless intent['type'] == 'repick'
+
+          return adopt_waiting_pick(seq, intent)
+        end
         if @pending
           case intent['type']
           when 'dismiss'
@@ -118,7 +128,9 @@ module SuDoor
         result = execute(intent)
         return if @closed
 
-        @preview&.update(@session) if revision != @session.state['revision']
+        if !(result && result['waiting_pick']) && revision != @session.state['revision']
+          @preview&.update(@session)
+        end
         error = result['error']
         @pending = intent if error && error['code'].start_with?('confirm_')
         snapshot(seq).merge(result)
@@ -136,6 +148,16 @@ module SuDoor
         return @session.state if @session
 
         { 'revision' => 0, 'params' => Params.defaults, 'region' => nil, 'layout' => nil, 'selection' => [] }
+      end
+
+      def pick_mode_from_region(region)
+        return :face unless region
+
+        case region['mode']
+        when 'two_points' then :two_points
+        when 'three_points' then :three_points
+        else :face
+        end
       end
 
       def reference
@@ -227,19 +249,66 @@ module SuDoor
         end
 
         mode = PICK_METHODS.fetch(intent['method']) { raise Rejected.new('choice', 'method') }
-        @picker = PickTool.new(
-          mode,
-          on_mode: proc { |current| show_pick_method(current) },
-          on_complete: proc { |region| finish_repick(seq, region) },
-          on_cancel: proc { finish_repick(seq, nil) }
-        )
-        @model.select_tool(@picker)
+        @waiting_pick = false
+        activate_picker(mode, seq)
         show_pick_method(mode)
         nil
       rescue StandardError
         picker, @picker = @picker, nil
-        @model.select_tool(nil) if picker && @model.valid? && @model.tools.active_tool.equal?(picker)
+        @picker_mode = nil
+        @pick_seq = nil
+        schedule_tool_switch(nil) if picker && @model.valid? && @model.tools.active_tool.equal?(picker)
         raise
+      end
+
+      def activate_picker(mode, seq)
+        @pick_seq = seq
+        @picker_mode = mode
+        @last_pick_mode = mode
+        @picker = PickTool.new(
+          mode,
+          on_mode: proc { |current| show_pick_method(current) },
+          on_complete: proc { |region| finish_repick(@pick_seq, region) },
+          on_cancel: proc { finish_repick(@pick_seq, nil) }
+        )
+        schedule_tool_switch(@picker, picker: @picker)
+      end
+
+      # HtmlDialog 回调内不能同步切工具；延后到当前提交/回调栈结束后执行。
+      def schedule_tool_switch(tool, picker: nil)
+        model = @model
+        run = proc do
+          next if @closed
+          next unless model && model.valid? && Sketchup.active_model == model
+          next if picker && !@picker.equal?(picker)
+
+          model.select_tool(tool)
+        end
+        if defined?(UI) && UI.respond_to?(:start_timer)
+          UI.start_timer(0.0, false) { run.call }
+        else
+          run.call
+        end
+      end
+
+      def adopt_waiting_pick(seq, intent)
+        raise Rejected.new('context', 'region') unless @model.valid? && Sketchup.active_model == @model
+
+        mode = PICK_METHODS.fetch(intent['method']) { raise Rejected.new('choice', 'method') }
+        @waiting_pick = false
+        @pick_seq = seq
+        @last_pick_mode = mode
+        if @picker
+          if @picker_mode != mode
+            @picker.switch_mode(mode, @model.active_view)
+          else
+            show_pick_method(mode)
+          end
+        else
+          activate_picker(mode, seq)
+          show_pick_method(mode)
+        end
+        nil
       end
 
       def show_pick_method(mode)
@@ -253,7 +322,10 @@ module SuDoor
         data = JSON.parse(payload)
         return unless data['seq'] == @last_seq
 
-        @picker.switch_mode(PICK_METHODS.fetch(data['method']), @model.active_view)
+        mode = PICK_METHODS.fetch(data['method'])
+        @picker.switch_mode(mode, @model.active_view)
+        @last_pick_mode = mode
+        @picker_mode = mode
       rescue JSON::ParserError, KeyError => e
         warn "[su-door] 无效的拾取方式：#{e.message}"
       end
@@ -266,6 +338,9 @@ module SuDoor
         return unless @picker && seq == @last_seq
 
         @picker = nil
+        @picker_mode = nil
+        @pick_seq = nil
+        @waiting_pick = false
         return if @closed
 
         result = region ? replace_region(region) : { 'notice' => '已取消拾取' }
@@ -304,21 +379,38 @@ module SuDoor
         @session.check_generation!(count)
         @generating = true
         result = Builder.build(@session, reference)
-        close
-        Sketchup.set_status_text("su-door：已生成 #{result['count']} 扇门，Ctrl+Z 可撤销整批")
+        reset_after_generation
+        notice = "已生成 #{result['count']} 扇门板，可继续拾取下一个矩形面"
+        Sketchup.set_status_text("su-door：#{notice}")
+        { 'notice' => notice, 'waiting_pick' => PICK_METHODS.key(@last_pick_mode) }
       ensure
         @generating = false
+      end
+
+      def reset_after_generation
+        @references.each_value(&:close)
+        @references.clear
+        @session.reset_for_next_pick
+        @invalid = {}
+        @pending = nil
+        @preview&.update(@session, activate: false)
+        mode = @last_pick_mode || :face
+        @waiting_pick = true
+        activate_picker(mode, @last_seq)
       end
 
       def snapshot(seq)
         {
           'seq' => seq, 'state' => panel_state, 'invalid' => @invalid.dup,
           'configs' => config_names, 'presets' => ConfigStore::PRESETS.keys,
-          'reference_error' => @session && reference_error, 'version' => VERSION
+          'reference_error' => @session && @session.state['region'] ? reference_error : nil,
+          'version' => VERSION
         }
       end
 
       def reference_error
+        return nil unless @session&.state&.fetch('region', nil)
+
         reference.check!
         nil
       rescue Rejected => e

@@ -73,44 +73,57 @@ module SuDoor
       end
 
       def draw(view)
-        model = view&.model
-        return unless model
+        begin
+          return unless view
 
-        points = []
-        each_visible_door(model.entities, Geom::Transformation.new, points)
-        return unless drawable_points?(points)
+          model = view.model
+          return unless model && (!model.respond_to?(:valid?) || model.valid?)
 
-        view.drawing_color = Sketchup::Color.new(15, 23, 42)
-        view.line_width = 2
-        view.line_stipple = '-'
-        view.draw(GL_LINES, points)
+          points = []
+          each_visible_door(model.entities, Geom::Transformation.new, points)
+          return unless drawable_points?(points)
+
+          view.drawing_color = Sketchup::Color.new(15, 23, 42)
+          view.line_width = 2
+          view.line_stipple = '-'
+          view.draw(GL_LINES, points)
+        rescue StandardError => e
+          warn "[su-door] 门板开向叠加层绘制失败：#{e.class}: #{e.message}"
+        end
       end
 
       private
 
       def each_visible_door(entities, parent_transform, points)
-        return unless entities
+        return unless entities && entities.respond_to?(:each)
 
         entities.each do |entity|
-          next unless entity.is_a?(Sketchup::Group) || entity.is_a?(Sketchup::ComponentInstance)
+          next unless entity && (entity.is_a?(Sketchup::Group) || entity.is_a?(Sketchup::ComponentInstance))
           next unless visible_entity?(entity)
 
           transform = parent_transform * entity.transformation
           if entity.is_a?(Sketchup::Group)
+            definition = entity.definition
+            next unless definition && (!definition.respond_to?(:valid?) || definition.valid?)
+
             swing = entity.get_attribute(SwingOverlayGeometry::DICT,
                                          SwingOverlayGeometry::SWING_ATTRIBUTE)
             if SwingOverlayGeometry::SWINGS.include?(swing)
-              door_points = SwingOverlayGeometry.points_for(swing, entity.definition.bounds, transform)
+              door_points = SwingOverlayGeometry.points_for(swing, definition.bounds, transform)
               points.concat(door_points)
             end
             each_visible_door(entity.entities, transform, points)
           else
-            each_visible_door(entity.definition.entities, transform, points)
+            definition = entity.definition
+            next unless definition && (!definition.respond_to?(:valid?) || definition.valid?)
+
+            each_visible_door(definition.entities, transform, points)
           end
         end
       end
 
       def visible_entity?(entity)
+        return false unless entity.respond_to?(:valid?) && entity.valid?
         return false if entity.respond_to?(:hidden?) && entity.hidden?
 
         layer = entity.respond_to?(:layer) ? entity.layer : nil

@@ -18,12 +18,29 @@ module SuDoor
       @state['error'] = e.details
     end
 
+    # 生成成功后进入等待下一次拾取：保留参数设置，清空本次取区、锁、选区和历史。
+    def reset_for_next_pick
+      params = Marshal.load(Marshal.dump(@state['params']))
+      @undo.clear
+      @redo.clear
+      @state = {
+        'region' => nil, 'params' => params, 'revision' => @state['revision'] + 1,
+        'layout' => nil, 'selection' => [], 'can_pair' => false,
+        'can_undo' => false, 'can_redo' => false
+      }
+      { 'ok' => true }
+    end
+
     def apply(intent)
       params = @state['params']
       layout = @state['layout']
       region = @state['region']
       reset_selection = false
-      case intent.fetch('type')
+      fresh_pick = false
+      type = intent.fetch('type')
+      raise Rejected.new('pending', 'region') if region.nil? && type != 'repick'
+
+      case type
       when 'undo'
         return restore(@undo, @redo)
       when 'redo'
@@ -61,17 +78,23 @@ module SuDoor
       when 'repick'
         region = intent.fetch('region')
         params = configured(params, intent) if intent.key?('config')
-        candidate = Layout.compute(region, params, layout)
+        candidate = layout ? Layout.compute(region, params, layout) : Layout.compute(region, params)
+        fresh_pick = @state['region'].nil?
       else
         raise Rejected.new('field', 'type')
       end
 
       if candidate != layout || params != @state['params'] || region != @state['region']
-        @undo << @state
-        @redo.clear
+        if fresh_pick
+          @undo.clear
+          @redo.clear
+        else
+          @undo << @state
+          @redo.clear
+        end
         publish(@state.merge('region' => region, 'params' => params, 'layout' => candidate))
         @state.delete('error') if candidate
-        @state.merge!('selection' => [], 'can_pair' => false) if reset_selection
+        @state.merge!('selection' => [], 'can_pair' => false) if reset_selection || fresh_pick
       end
       { 'ok' => true }
     rescue Rejected => e

@@ -257,3 +257,59 @@ T.test('列数与优化宽度同时提交时，按新网格整体校验并一步
   T.assert_equal(before['layout'], session.state['layout'])
   T.assert_equal(before['params'], session.state['params'])
 end
+
+T.test('生成后重置保留全部参数，清空取区、锁、选区与撤销重做历史') do
+  session = SuDoor::Session.new(T.region(1200.0, 900.0))
+  T.set(session, 'cols', 3)
+  T.set(session, 'rows', 2)
+  T.set(session, 'door_thickness', 21)
+  T.set(session, 'offset', -6)
+  T.set(session, 'blank_top', 12)
+  T.set(session, 'blank_bottom', -8)
+  T.set(session, 'extension.top', 5)
+  T.set(session, 'gap.right', 1.5)
+  T.set(session, 'gap_split', true)
+  T.set(session, 'vertical_gap', 3.25)
+  T.set(session, 'horizontal_gap', 4.25)
+  T.assert(session.apply('type' => 'resize', 'axis' => 'col', 'index' => 0, 'value' => 300)['ok'])
+  T.assert(session.apply('type' => 'lock', 'axis' => 'col', 'index' => 0)['ok'])
+  T.assert(session.apply('type' => 'select', 'ids' => ['1-1'])['ok'])
+  T.set(session, 'offset', -7)
+  session.apply('type' => 'undo')
+  params = JSON.parse(JSON.generate(session.state['params']))
+
+  session.reset_for_next_pick
+  state = session.state
+  T.assert_equal([nil, nil], state.values_at('region', 'layout'))
+  T.assert_equal(params, state['params'])
+  T.assert_equal([], state['selection'])
+  T.assert_equal([false, false, false], state.values_at('can_pair', 'can_undo', 'can_redo'))
+
+  new_region = T.region(1300.0, 950.0)
+  result = session.apply('type' => 'repick', 'region' => new_region)
+  T.assert(result['ok'], result['error'].inspect)
+  T.assert_equal(new_region, session.state['region'])
+  T.assert_equal(params, session.state['params'])
+  T.assert(session.state['layout']['locks'].values.all? { |locks| locks.none? })
+  T.assert_equal([false, false], session.state.values_at('can_undo', 'can_redo'))
+end
+
+T.test('等待新拾取时参数与新矩形冲突返回明确错误且不丢失参数') do
+  session = SuDoor::Session.new(T.region(1200.0, 900.0))
+  T.set(session, 'cols', 3)
+  T.set(session, 'offset', -6)
+  T.set(session, 'blank_top', 12)
+  T.set(session, 'gap_split', true)
+  T.set(session, 'vertical_gap', 3.25)
+  session.reset_for_next_pick
+  params = JSON.parse(JSON.generate(session.state['params']))
+
+  failed = session.apply('type' => 'repick', 'region' => T.region(4.0, 600.0))
+  T.assert(!failed['ok'])
+  T.assert(failed['error']['code'])
+  T.assert_equal([nil, nil], session.state.values_at('region', 'layout'))
+  T.assert_equal(params, session.state['params'])
+
+  T.assert(session.apply('type' => 'repick', 'region' => T.region(1200.0, 900.0))['ok'])
+  T.assert_equal(params, session.state['params'])
+end

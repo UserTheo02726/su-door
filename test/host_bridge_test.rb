@@ -191,3 +191,76 @@ T.test('协议回包支持优化门宽、撤销重做、锁定及均分，不接
     panel.close
   end
 end
+
+T.test('生成成功后保留面板与参数，清空参考和历史并自动进入下一次取区') do
+  model = Sketchup.active_model
+  panel = SuDoor::DialogController::Panel.new(T.region(1200.0, 900.0), store: SuDoorMemoryStore.new)
+  singleton = SuDoor::Builder.singleton_class
+  singleton.alias_method :__test_original_build, :build
+  singleton.define_method(:build) { |_session, _reference| { 'count' => 3, 'batch_id' => 'test' } }
+  begin
+    seq = 0
+    revision = 0
+    [
+      ['set', { field: 'cols', value: 3 }],
+      ['set', { field: 'offset', value: -18 }],
+      ['lock', { axis: 'col', index: 0 }],
+      ['select', { ids: ['1-1'] }]
+    ].each do |type, args|
+      seq += 1
+      response = panel_request(panel, seq, revision, type, **args)
+      revision = response['state']['revision']
+    end
+    params = JSON.parse(JSON.generate(panel.send(:snapshot, seq)['state']['params']))
+    seq += 1
+    response = panel_request(panel, seq, revision, 'generate', count: 3)
+    T.assert(response, '生成成功后应返回状态而不是关闭面板')
+    state = response['state']
+    T.assert_equal(false, panel.instance_variable_get(:@closed))
+    T.assert_equal([nil, nil], state.values_at('region', 'layout'))
+    T.assert_equal(params, state['params'])
+    T.assert_equal([], state['selection'])
+    T.assert_equal([false, false], state.values_at('can_undo', 'can_redo'))
+    T.assert(response['notice'].include?('已生成 3 扇'))
+    T.assert_equal('diag', response['waiting_pick'])
+    T.assert(panel.instance_variable_get(:@references).empty?)
+    T.assert(panel.instance_variable_get(:@waiting_pick))
+    tool = model.tools.active_tool
+    T.assert(tool.is_a?(SuDoor::PickTool), '应自动重新激活视口取区工具')
+
+    new_region = T.region(1300.0, 950.0)
+    tool.instance_variable_get(:@on_complete).call(new_region)
+    picked = panel.send(:snapshot, seq)['state']
+    T.assert_equal(new_region, picked['region'])
+    T.assert_equal(params, picked['params'])
+    T.assert(picked['layout']['locks'].values.all? { |locks| locks.none? })
+    T.assert_equal([false, false], picked.values_at('can_undo', 'can_redo'))
+    model.select_tool(nil) if model.tools.active_tool.equal?(tool)
+  ensure
+    singleton.alias_method :build, :__test_original_build
+    singleton.remove_method :__test_original_build
+    panel.close
+  end
+end
+
+T.test('生成后取消或关闭窗口仍清理取区工具并关闭面板') do
+  model = Sketchup.active_model
+  panel = SuDoor::DialogController::Panel.new(T.region, store: SuDoorMemoryStore.new)
+  singleton = SuDoor::Builder.singleton_class
+  singleton.alias_method :__test_original_build, :build
+  singleton.define_method(:build) { |_session, _reference| { 'count' => 2, 'batch_id' => 'test' } }
+  begin
+    response = panel_request(panel, 1, 0, 'generate', count: 2)
+    T.assert(response)
+    tool = model.tools.active_tool
+    T.assert(tool.is_a?(SuDoor::PickTool))
+    panel.close
+    T.assert(panel.instance_variable_get(:@closed))
+    T.assert(panel.instance_variable_get(:@references).empty?)
+    T.assert(!model.tools.active_tool.equal?(tool))
+  ensure
+    singleton.alias_method :build, :__test_original_build
+    singleton.remove_method :__test_original_build
+    panel.close unless panel.instance_variable_get(:@closed)
+  end
+end

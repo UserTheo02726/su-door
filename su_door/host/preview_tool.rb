@@ -8,10 +8,12 @@ module SuDoor
     def initialize(model, &on_cancel)
       @model = model
       @on_cancel = on_cancel
+      @closed = false
     end
 
-    def update(session)
-      return unless @model.valid? && Sketchup.active_model == @model
+    def update(session, activate: true)
+      return if @closed
+      return unless @model && @model.valid? && Sketchup.active_model == @model
 
       state = session.state
       if @revision != state['revision']
@@ -24,17 +26,18 @@ module SuDoor
         end
         @revision = state['revision']
       end
-      @model.select_tool(self) unless @model.tools.active_tool.equal?(self)
+      schedule_select_tool(self) if activate
       @model.active_view.invalidate
     end
 
     def close
+      @closed = true
       @on_cancel = nil
       @outline = @marks = nil
       @bounds = Geom::BoundingBox.new
-      return unless @model.valid?
+      return unless @model && @model.valid?
 
-      @model.select_tool(nil) if @model.tools.active_tool.equal?(self)
+      schedule_select_tool(nil)
       @model.active_view.invalidate
     end
 
@@ -46,8 +49,9 @@ module SuDoor
       @on_cancel ? view.invalidate : close
     end
 
-    def deactivate(view)
-      view.invalidate
+    def deactivate(_view)
+      # 工具切换期间不在此回调内重绘或再次切换，避免 C++ 侧重入。
+      nil
     end
 
     def getExtents
@@ -55,22 +59,50 @@ module SuDoor
     end
 
     def draw(view)
-      if valid_line_points?(@outline)
-        view.line_width = 2
+      begin
+        return if @closed || !view
+
+        if valid_line_points?(@outline)
+          view.line_width = 2
+          view.line_stipple = ''
+          view.drawing_color = [24, 132, 132]
+          view.draw(GL_LINES, @outline)
+        end
+        if valid_line_points?(@marks)
+          view.line_width = 1
+          view.drawing_color = [0, 0, 0]
+          view.line_stipple = '-'
+          view.draw(GL_LINES, @marks)
+        end
         view.line_stipple = ''
-        view.drawing_color = [24, 132, 132]
-        view.draw(GL_LINES, @outline)
+      rescue StandardError => e
+        warn "[su-door] 预览绘制失败：#{e.class}: #{e.message}"
       end
-      if valid_line_points?(@marks)
-        view.line_width = 1
-        view.drawing_color = [0, 0, 0]
-        view.line_stipple = '-'
-        view.draw(GL_LINES, @marks)
-      end
-      view.line_stipple = ''
     end
 
     private
+
+    def schedule_select_tool(tool)
+      model = @model
+      run = proc do
+        next if @closed && !tool.nil?
+        next unless model && model.valid? && Sketchup.active_model == model
+
+        if tool.nil?
+          next unless model.respond_to?(:tools) && model.tools
+          next unless model.tools.active_tool.equal?(self)
+
+          model.select_tool(nil)
+        else
+          model.select_tool(tool)
+        end
+      end
+      if defined?(UI) && UI.respond_to?(:start_timer)
+        UI.start_timer(0.0, false) { run.call }
+      else
+        run.call
+      end
+    end
 
     def valid_line_points?(points)
       return false unless points.is_a?(Array)

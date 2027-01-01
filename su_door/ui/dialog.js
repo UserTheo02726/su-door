@@ -429,6 +429,7 @@
       bridge.receive(payload);
       // 首拾和重拾共用请求序号，取消后留在空态，等待用户主动重试。
       if (initial && !bridge.current?.state.region) bridge.submit({ type: 'repick', method: 'face' });
+      else if (payload.waiting_pick) bridge.submit({ type: 'repick', method: payload.waiting_pick });
     },
     picking(method, seq) {
       if (bridge.pending?.type !== 'repick' || seq <= bridge.current.seq) return;
