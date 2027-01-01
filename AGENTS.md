@@ -56,7 +56,7 @@ su-door/
 │  │  ├─ layout.rb            # 纯函数布局：成品尺寸、排布与闭合检查
 │  │  └─ session.rb           # 编辑意图、候选试算和有效布局
 │  ├─ host/                   # SketchUp 宿主层
-│  │  ├─ config_store.rb      # 命名配置持久化
+│  │  ├─ config_store.rb      # 命名配置 JSON 文件持久化
 │  │  ├─ pick_geometry.rb     # 拾取几何与坐标系转换
 │  │  ├─ pick_tool.rb         # 三种拾取工具与视口反馈
 │  │  ├─ reference.rb         # 模型、参考几何和编辑层复核
@@ -74,8 +74,8 @@ su-door/
 └─ .gitignore
 ```
 
-- 插件入口固定为根目录的 `su_door.rb`，主体代码放在 `su_door/` 目录，两者一起打包（`tools/package.ps1`）。
-- 临时文件、构建产物（如 `build/`、`dist/`、`*.rbz`）不得提交到仓库。
+- 插件入口固定为根目录的 `su_door.rb`，主体代码放在 `su_door/` 目录，两者一起打包（`tools/package.ps1`）；打包自动排除 `docs/`、`test/`、`tmp/` 以及运行期配置 `su_door/configs.json` 与 `su_door/configs.json.tmp`。
+- 运行期配置 `su_door/configs.json`（及 `su_door/configs.json.tmp`）、临时文件、构建产物（如 `build/`、`dist/`、`*.rbz`）不得提交到仓库。
 
 ### 跨层边界
 
@@ -87,6 +87,7 @@ su-door/
 ### 会话与生成规则
 
 - 新命令使用默认参数，按 2 列 1 行起排。禁止读写 `last_params`。仅在明确保存、覆盖或删除自定义配置时修改命名配置库；3 套内置配置受保护，不可删除或修改。配置仅包含 `thickness`、`offset`、`ext`、`gap`、`innerGap` 五个字段，主动选用时整体试算一次，保留当前取区、行列、上下留空、开向和锁。旧配置按允许字段读取，含义不明确时先确认，禁止静默改写。
+- 命名配置库默认由宿主配置适配器以 UTF-8 格式化 JSON 持久化到插件目录的 `su_door/configs.json`，通过同目录临时文件 + `File.rename` 原子写入；文件不存在时返回空 Hash `{}`，损坏 JSON 时拒绝覆盖写回。保留 `store:` 依赖注入接口。
 - 使用未舍入的 mm 实值计算、比较、传输和写入。区分拾取尺寸、成品外包与单扇净尺寸。先处理上下留空、延伸、四边边缝，再按实际经过的门间缝各扣一次。尺寸编辑以成品净尺寸为准，显示舍入仅用于渲染。
 - 所有数字框支持四则算式。只有主动点锁图标才加锁：锁约束行高或列宽，允许整行或整列平移；行列增减采用边缘锚定尺寸锁；改列宽或行高支持反方向相邻回退；恢复均分支持整柜、同排连续列、同列连续行。输入尺寸不自动加锁。无效选区不得扩大为整柜操作。丢锁或丢失手动结果须先列明并确认。
 - 每次输入只提交一次，跨轴联动一起成功或一起回退。失败返回原因、受影响对象、相关锁和可计算的差额（mm），保留待修正输入。禁止静默截断、解锁、减缝或换边。文本、面板、模型分别撤销，只有实际生效的编辑才记一步面板历史。
@@ -103,7 +104,7 @@ su-door/
 
 ### 项目命名约定
 
-- **对外名称统一为 `su-door`**（小写连字符）：包括项目与文档名称、扩展显示名（`su-door 柜门生成`）、对话框标题、状态栏与错误提示、门板材质（`su-door 门板`）、配置 section、模型属性字典、RBZ 包名（`dist/su-door-<version>.rbz`）以及日志前缀 `[su-door]`。
+- **对外名称统一为 `su-door`**（小写连字符）：包括项目与文档名称、扩展显示名（`su-door 柜门生成`）、对话框标题、状态栏与错误提示、门板材质（`su-door 门板`）、模型属性字典、RBZ 包名（`dist/su-door-<version>.rbz`）以及日志前缀 `[su-door]`。
 - **`SuDoor` 仅作为代码标识符**：用于 Ruby 模块命名空间（`SuDoor::...`、`SuDoorTest`、`SuDoorMemoryStore`）以及与之对应的前端桥接对象（`window.SuDoor`），不得用作项目名、界面文案或持久化标识。
 - **源码文件名与目录使用 `su_door`**（Ruby 文件命名）：如 `su_door.rb`、`su_door/` 以及 RBZ 包内路径。
 - 新增文案、配置键、属性字典或脚本输出时须遵守以上约定；`test/dialog_test.rb` 中的「命名约定」用例校验核心对外标识。
@@ -143,16 +144,16 @@ su-door/
 当前可用命令（PowerShell）：
 
 - 离线 Ruby 核心测试：`ruby test/run_core.rb`。
-- 离线 Ruby 宿主与内存配置测试：`ruby test/run_host.rb`。
+- 离线 Ruby 宿主与配置存储测试：`ruby test/run_host.rb`。
 - JS 单测：`node --test test/bridge.test.js`。
 - SketchUp 集成测试：`pwsh -NoProfile -ExecutionPolicy Bypass -File tools/test.ps1`（通过 `-RubyStartup` 启动本机 SketchUp 运行 `test/run_tests.rb`，结果写入 `tmp/test_result.txt`）。
-- 打包 RBZ：`pwsh -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1`（输出 `dist/su-door-<version>.rbz` 并回读校验条目，自动排除 `docs/`、`test/`、`tmp/`，仅允许写入工作区内）。
+- 打包 RBZ：`pwsh -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1`（输出 `dist/su-door-<version>.rbz` 并回读校验条目，自动排除 `docs/`、`test/`、`tmp/`、`su_door/configs.json` 与 `su_door/configs.json.tmp`，仅允许写入工作区内）。
 - 开发加载：在 SketchUp Ruby 控制台执行 `load '<工作区>/tools/dev_load.rb'`，然后从菜单 **扩展 → su-door 柜体门板** 使用。
 - 前端语法检查：`node --check su_door/ui/canvas.js`、`node --check su_door/ui/bridge.js` 与 `node --check su_door/ui/dialog.js`。
 
 按第 1 节的上下文纪律选择对应单测。以上集成测试、打包、开发加载和语法检查命令仅供单独指定的任务使用。
 
-1. Ruby 离线单测（核心与宿主）覆盖默认值、成品尺寸与缝闭合、精度、数据往返、配置兼容、拒绝路径、失败前后状态及宿主桥接。纯核心测试无需 SketchUp 或模拟宿主常量。
+1. Ruby 离线单测（核心与宿主）覆盖默认值、成品尺寸与缝闭合、精度、数据往返、配置兼容、JSON 文件持久化与损坏拒绝、拒绝路径、失败前后状态及宿主桥接。纯核心测试无需 SketchUp 或模拟宿主常量。
 2. JS 单测覆盖输入只提交一次、显示值不回写、回调乱序及重复生成。
 3. 分项报告实际运行的命令、环境、通过与失败数、未覆盖项。语法检查和零用例执行均不能代替单测。
 4. 清理本次临时文件，检查差异与工作区状态，按第 4 节完成本步文档核对并暂停。
@@ -160,9 +161,9 @@ su-door/
 约束：
 
 - 禁止全局安装工具链或修改全局环境变量；构建与测试不得污染本机环境。
-- 运行期仅由宿主配置适配器通过 `Sketchup.read_default` / `Sketchup.write_default` 访问插件专属 section `su-door` 的 `configs`，不向插件安装目录写运行期文件。
+- 运行期配置仅由宿主配置适配器读写插件目录下的 `su_door/configs.json`（UTF-8、`JSON.pretty_generate`、同目录临时文件 + `File.rename` 原子写入），该文件及 `.tmp` 临时文件必须被 Git 忽略并从 RBZ 打包中排除。
 - 多版本共存时用 `tools/test.ps1 -SketchUpExe <可执行文件路径>` 分别验证，记录实际启动的版本。无法在目标版本验证的项目须在提交说明或汇报中注明。
-- 本机第三方插件会覆盖部分核心方法（例如使 `Array#sum` 在空数组或带块调用时返回 `nil`），插件代码与测试应使用 `SuDoor.total` 等自有辅助方法，不依赖被覆盖的行为；测试配置存储时使用内存替身，不读写用户真实首选项。
+- 本机第三方插件会覆盖部分核心方法（例如使 `Array#sum` 在空数组或带块调用时返回 `nil`），插件代码与测试应使用 `SuDoor.total` 等自有辅助方法，不依赖被覆盖的行为；测试配置存储时注入内存替身或使用 `Dir.mktmpdir` 临时文件，不读写插件目录真实配置。
 
 ## 6. Git 提交规范与分支约定
 

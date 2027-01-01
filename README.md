@@ -18,7 +18,7 @@ SketchUp 平板门排布、预览与生成插件。在一个拾取矩形面上�
 - **直接启动与空态引导**：点击插件图标直接弹出主面板；若已预选有效矩形面则直接带入，否则画布显示空态引导并同步激活取区工具。面板内点击三种拾取按钮重选时保持窗口尺寸，不缩窗或折叠。
 - **成品尺寸编辑**：以成品净宽、净高调整行列和单扇尺寸；行列增减采用边缘锚定尺寸锁，改列宽或行高支持反方向相邻回退，恢复均分支持整柜、同排连续列与同列连续行；支持单选、框选、整行列选择、设为对开、批量开向与手动尺寸锁。
 - **安全试算与临时预览**：输入只提交一次，失败时完整回退并保留待修正输入；生成前仅做视口临时预览、不写模型，模型临时预览由 `Tool#draw` 绘制，取消或关闭即清理。
-- **命名配置**：提供 3 套受保护内置配置（不可删除或修改），支持保存和删除自定义配置；选用时整体试算一次，保留当前取区、行列、上下留空、开向和锁。
+- **命名配置**：提供 3 套受保护内置配置（不可删除或修改），支持保存和删除自定义配置并持久化到插件目录的 `su_door/configs.json`；选用时整体试算一次，保留当前取区、行列、上下留空、开向和锁。
 - **整批生成**：仅点击「生成 N 扇」后写入；每扇独立成组，含封闭实体、两条有限开向线、独立属性和专用标签，同次生成共享批次标识，点击生成后模型单步原生撤销，异常整批回滚并保留草稿。
 
 ## 安装
@@ -37,7 +37,7 @@ SketchUp 平板门排布、预览与生成插件。在一个拾取矩形面上�
 pwsh -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1
 ```
 
-脚本读取 `su_door/version.rb` 的版本号，生成 `dist/su-door-<version>.rbz` 并回读校验包内条目；自动排除 `docs/`、`test/`、`tmp/` 等非运行文件。随后在 SketchUp 打开 **窗口 → Extension Manager（扩展程序管理器）**，点击 **Install Extension（安装扩展程序）** 选择该 `.rbz`。
+脚本读取 `su_door/version.rb` 的版本号，生成 `dist/su-door-<version>.rbz` 并回读校验包内条目；自动排除 `docs/`、`test/`、`tmp/` 等非运行文件，以及运行期配置 `su_door/configs.json` 与其 `.tmp` 临时文件。随后在 SketchUp 打开 **窗口 → Extension Manager（扩展程序管理器）**，点击 **Install Extension（安装扩展程序）** 选择该 `.rbz`。
 
 安装后，扩展菜单和「su-door 柜门生成」工具栏共用「su-door 柜体门板」命令；工具栏图标固定使用 `su_door/icons/logo_24.png` 与 `su_door/icons/logo_32.png`。
 
@@ -156,7 +156,9 @@ load 'D:/path/to/su-door/tools/dev_load.rb'
 
 「保存配置」用于命名保存当前正交参数，「⋯」用于删除指定的自定义配置；覆盖自定义同名配置或删除前要求确认，3 套内置配置不可覆盖、删除或修改。
 
-- 通过 `Sketchup.read_default` / `Sketchup.write_default` 访问 section `su-door` 的 `configs` 键，值为 JSON 字符串。新命令总是使用默认参数，不读写 `last_params`。
+- 默认由宿主配置适配器读写插件目录下的 `su_door/configs.json`，使用 UTF-8 编码和 `JSON.pretty_generate` 格式化输出；通过同目录 `su_door/configs.json.tmp` 临时文件 + `File.rename` 原子写入，防止半写损坏。新命令总是使用默认参数，不读写 `last_params`。
+- 配置文件不存在时读取为空 Hash `{}`；遇到损坏 JSON 时拒绝覆盖写回并保留原文件。保留 `store:` 依赖注入接口用于测试与替身实现。
+- 配置文件 `su_door/configs.json` 与 `su_door/configs.json.tmp` 已加入 `.gitignore`，打包 RBZ 时自动排除，不随插件发布。
 - 配置只包含 `thickness`、`offset`、`ext`、`gap`、`innerGap`。旧配置按允许字段读取，含义不明确时先确认，禁止静默改写。
 - 名称去除首尾空白、合并连续空白并截取前 30 个字符。配置库损坏时阻止覆盖。
 - 载入配置时整体试算一次，取消或失败保留原布局；后续编辑只影响本次草稿。行列、定尺、上下留空、开向和锁均由当前会话管理。
@@ -169,7 +171,7 @@ load 'D:/path/to/su-door/tools/dev_load.rb'
 # 纯 Ruby 核心测试
 ruby test/run_core.rb
 
-# 离线宿主与内存配置测试
+# 离线宿主与配置存储测试
 ruby test/run_host.rb
 
 # 本地前端语法与桥接单测
@@ -183,15 +185,15 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File tools/test.ps1
 pwsh -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1
 ```
 
-`tools/test.ps1` 通过 `-RubyStartup` 启动独立 SketchUp 进程，结果写入 `tmp/test_result.txt`。可使用 `-SketchUpExe` 指定版本。省略时优先使用 `SKETCHUP_EXE`，再按注册表安装版本从高到低查找，最后尝试默认安装目录。测试配置使用内存替身。
+`tools/test.ps1` 通过 `-RubyStartup` 启动独立 SketchUp 进程，结果写入 `tmp/test_result.txt`。可使用 `-SketchUpExe` 指定版本。省略时优先使用 `SKETCHUP_EXE`，再按注册表安装版本从高到低查找，最后尝试默认安装目录。测试配置使用内存替身或 `Dir.mktmpdir` 临时文件，不读写插件目录真实配置。
 
-离线核心与宿主测试、前端桥接测试覆盖默认值、尺寸与缝隙闭合、精度与数据往返、配置兼容、三种拾取、面板请求顺序、临时预览、实体属性、生成失败回滚和单步撤销。目标环境为 SketchUp 2024 及以上，已在 2025.0 与 2026.0 实机验证，2024 尚未实机验证。
+离线核心与宿主测试、前端桥接测试覆盖默认值、尺寸与缝隙闭合、精度与数据往返、配置兼容、JSON 文件持久化与损坏拒绝、三种拾取、面板请求顺序、临时预览、实体属性、生成失败回滚和单步撤销。目标环境为 SketchUp 2024 及以上，已在 2025.0 与 2026.0 实机验证，2024 尚未实机验证。
 
 ### 命名约定
 
 | 场景 | 写法 |
 | --- | --- |
-| 项目名称、文档与界面文案、扩展显示名、材质前缀、配置 section、模型属性字典、RBZ 包名 | `su-door`（小写连字符） |
+| 项目名称、文档与界面文案、扩展显示名、材质前缀、模型属性字典、RBZ 包名 | `su-door`（小写连字符） |
 | Ruby 模块 / 测试类、前端桥接对象 | `SuDoor`（编程标识符，如 `SuDoor::Builder`、`window.SuDoor`） |
 | 源码文件、目录与包内路径 | `su_door`（Ruby snake_case，如 `su_door.rb`、`su_door/`） |
 
@@ -209,7 +211,7 @@ su-door/
 │  │  ├─ layout.rb            # 纯函数布局：成品尺寸、排布与闭合检查
 │  │  └─ session.rb           # 编辑意图、候选试算和有效布局
 │  ├─ host/
-│  │  ├─ config_store.rb      # 命名配置持久化
+│  │  ├─ config_store.rb      # 命名配置 JSON 文件持久化
 │  │  ├─ pick_geometry.rb     # 拾取几何与坐标系转换
 │  │  ├─ pick_tool.rb         # 三种拾取工具与视口反馈
 │  │  ├─ reference.rb         # 模型、参考几何和编辑层复核
@@ -230,7 +232,7 @@ su-door/
 └─ .gitignore
 ```
 
-`tmp/` 与 `dist/` 分别用于本地测试和构建，已被 Git 忽略。RBZ 打包只收集 `su_door.rb` 与 `su_door/`，自动排除 `docs/`、`test/`、`tmp/`、`AGENTS.md` 等非运行文件。工程约定见 [AGENTS.md](./AGENTS.md)。
+`tmp/` 与 `dist/` 分别用于本地测试和构建，已被 Git 忽略；运行期配置 `su_door/configs.json` 与 `su_door/configs.json.tmp` 同样已被 Git 忽略。RBZ 打包只收集 `su_door.rb` 与 `su_door/`，自动排除 `docs/`、`test/`、`tmp/`、`su_door/configs.json`、`su_door/configs.json.tmp`、`AGENTS.md` 等非运行文件。工程约定见 [AGENTS.md](./AGENTS.md)。
 
 ## 路线图与限制
 
