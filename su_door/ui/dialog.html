@@ -7,156 +7,295 @@
   <link rel="stylesheet" href="dialog.css">
 </head>
 <body>
-  <svg class="symbols" aria-hidden="true">
-    <symbol id="i-brand" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="2"/><path d="M12 2v20M9 10v4m6-4v4"/></symbol>
-    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
-    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
-    <symbol id="i-pick" viewBox="0 0 24 24"><path d="M8 3H4a1 1 0 0 0-1 1v4m13-5h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m2-11 11 5-5 1-1 5z"/></symbol>
-    <symbol id="i-flip" viewBox="0 0 24 24"><path d="M12 2v3m0 4v6m0 4v3M8 5 2 18h6zM16 5l6 13h-6z"/></symbol>
-    <symbol id="i-ruler" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="2"/><path d="M6 7v4m4-4v6m4-6v4m4-4v6"/></symbol>
-    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18M12 3v18"/></symbol>
-    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
-    <symbol id="i-gap" viewBox="0 0 24 24"><path d="M3 4h6v16H3zM15 4h6v16h-6zM12 2v4m0 4v4m0 4v4"/></symbol>
-    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
-    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M3 9V4a1 1 0 0 1 1-1h5m6 0h5a1 1 0 0 1 1 1v5m0 6v5a1 1 0 0 1-1 1h-5m-6 0H4a1 1 0 0 1-1-1v-5"/><rect x="7" y="7" width="10" height="10" rx="1"/></symbol>
-    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
-    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
-    <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v6h8V3M7 21v-7h10v7"/></symbol>
-    <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="3.5"/></symbol>
-    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></symbol>
-    <symbol id="i-select" viewBox="0 0 24 24"><path stroke-dasharray="3 3" d="M3 3h18v18H3z"/><path d="m7 12 3 3 7-7"/></symbol>
-    <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></symbol>
-    <symbol id="i-pair" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m10 6-6 6 6 6m4-12 6 6-6 6"/></symbol>
-  </svg>
-  <header id="topbar">
-    <h1><svg class="ico" aria-hidden="true"><use href="#i-brand"/></svg>门板设计</h1>
-    <div class="select-box">
-      <select id="basis" aria-label="安装基准">
-        <option value="outer">柜体外框</option>
-        <option value="opening">柜口内空</option>
-      </select><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg>
-    </div>
-    <div class="picked"><svg class="ico" aria-hidden="true"><use href="#i-ruler"/></svg><span>拾取尺寸</span><strong id="region-size"></strong></div>
-    <div class="top-actions">
-      <button id="repick" title="重新拾取" aria-label="重新拾取"><svg class="ico" aria-hidden="true"><use href="#i-pick"/></svg><span>重新拾取</span></button>
-      <button id="btn-flip" title="翻转安装面" aria-label="翻转安装面" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-flip"/></svg><span>翻转安装面</span></button>
-      <button id="close" class="icon-btn" title="关闭" aria-label="关闭"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
-    </div>
-  </header>
-  <main>
-    <aside id="parameters">
-      <section>
-        <h2><svg class="ico" aria-hidden="true"><use href="#i-grid"/></svg>行列布局</h2>
-        <div class="fields">
-          <div><label for="cols">列数</label><div class="stepper"><button data-step="-1" data-field="cols" aria-label="减少列数"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input id="cols" inputmode="numeric" autocomplete="off"><button data-step="1" data-field="cols" aria-label="增加列数"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button></div></div>
-          <div><label for="rows">行数</label><div class="stepper"><button data-step="-1" data-field="rows" aria-label="减少行数"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input id="rows" inputmode="numeric" autocomplete="off"><button data-step="1" data-field="rows" aria-label="增加行数"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button></div></div>
-          <label>上留空<span class="unit"><input id="blank_top" inputmode="decimal" autocomplete="off"><small>mm</small></span></label>
-          <label>下留空<span class="unit"><input id="blank_bottom" inputmode="decimal" autocomplete="off"><small>mm</small></span></label>
-        </div>
-      </section>
-      <section>
-        <h2><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg>安装方式<small>单位 mm</small></h2>
-        <div class="mounts">
-          <button id="mount_overlay" data-mount="overlay"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>外盖</button>
-          <button id="mount_inset" data-mount="inset"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>内嵌</button>
-        </div>
-        <div class="fields">
-          <label>门板厚度<span class="unit"><input id="door_thickness" inputmode="decimal" autocomplete="off"><small>mm</small></span></label>
-          <label>进退量<span class="unit offset"><input id="offset" inputmode="decimal" autocomplete="off"><small>＋外　−内</small></span></label>
-        </div>
-      </section>
-      <section>
-        <h2><svg class="ico" aria-hidden="true"><use href="#i-gap"/></svg>覆盖与留缝</h2>
-        <div class="compasses">
-          <div class="compass" id="extension-compass">
-              <div class="compass-heading"><strong>盖板延伸</strong><label><input id="extension_linked" type="checkbox">联动</label></div>
-              <div class="cross">
-                <input class="top" id="extension_top" inputmode="decimal" aria-label="上盖板延伸" title="上盖板延伸（mm）">
-                <input class="left" id="extension_left" inputmode="decimal" aria-label="左盖板延伸" title="左盖板延伸（mm）">
-                <input class="right" id="extension_right" inputmode="decimal" aria-label="右盖板延伸" title="右盖板延伸（mm）">
-                <input class="bottom" id="extension_bottom" inputmode="decimal" aria-label="下盖板延伸" title="下盖板延伸（mm）">
-                <span class="compass-origin" aria-hidden="true"></span>
-              </div>
-            </div>
-          <div class="compass" id="gap-compass">
-              <div class="compass-heading"><strong>预留间隙</strong><label><input id="gap_linked" type="checkbox">联动</label></div>
-              <div class="cross">
-                <input class="top" id="gap_top" inputmode="decimal" aria-label="上预留间隙" title="上预留间隙（mm）">
-                <input class="left" id="gap_left" inputmode="decimal" aria-label="左预留间隙" title="左预留间隙（mm）">
-                <input class="right" id="gap_right" inputmode="decimal" aria-label="右预留间隙" title="右预留间隙（mm）">
-                <input class="bottom" id="gap_bottom" inputmode="decimal" aria-label="下预留间隙" title="下预留间隙（mm）">
-                <input id="inner_gap" class="middle" inputmode="decimal" aria-label="门间缝" title="门间缝（mm）">
-              </div>
-            </div>
-        </div>
-        <div id="gap-options"><small id="gap-note">中间值为门间缝</small><button class="link" id="toggle-gaps">横竖缝分设</button></div>
-        <div class="fields" id="split-gaps" hidden>
-          <label>横缝<span class="unit"><input id="horizontal_gap" inputmode="decimal" autocomplete="off"><small>mm</small></span></label>
-          <label>竖缝<span class="unit"><input id="vertical_gap" inputmode="decimal" autocomplete="off"><small>mm</small></span></label>
-        </div>
-        <div id="cover"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><strong id="cover-title"></strong><span id="cover-value"></span></div>
-      </section>
-    </aside>
-    <section class="preview">
-      <div id="toolbar">
-        <h2>正面预览</h2><span id="grid-mode"></span>
-        <div class="zoom-tools">
-          <button id="zoom-out" class="icon-btn" title="缩小" aria-label="缩小"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><output id="scale">100%</output><button id="zoom-in" class="icon-btn" title="放大" aria-label="放大"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button>
-          <button id="fit" title="适配画布" aria-label="适配画布"><svg class="ico" aria-hidden="true"><use href="#i-fit"/></svg><span>适配</span></button>
+  <div class="app">
+    <!-- Topbar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"><g><polygon points="5.6,3.4 18.0,5.2 16.2,18.6 3.8,16.8" fill="#EC4899" fill-opacity="0.22" stroke="#EC4899" stroke-width="1.5" stroke-linejoin="round"/><line x1="7.6" y1="10.8" x2="12.0" y2="7.0" stroke="#EC4899" stroke-opacity="0.45" stroke-width="1.23" stroke-linecap="round"/><circle cx="5.6" cy="3.4" r="1.75" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.38"/><circle cx="16.6" cy="16.6" r="5.3" fill="#ffffff"/><g transform="translate(16.6, 16.6)"><path d="M0,-4.4 L0,-3.1 M0,3.1 L0,4.4 M-4.4,0 L-3.1,0 M3.1,0 L4.4,0 M-3.1,-3.1 L-2.2,-2.2 M2.2,2.2 L3.1,3.1 M3.1,-3.1 L2.2,-2.2 M-2.2,2.2 L-3.1,3.1" stroke="#0284C7" stroke-width="1.42" stroke-linecap="round"/><circle cx="0" cy="0" r="2.75" fill="#ffffff" stroke="#0284C7" stroke-width="1.42"/><circle cx="0" cy="0" r="0.95" fill="#EC4899"/></g></g></svg>
+          </div>
+          <span class="brand-title">门板设计</span>
         </div>
       </div>
-      <div id="canvas">
-        <div id="viewport">
-          <div id="sheet">
-            <div id="plan" role="listbox" aria-label="门扇" aria-multiselectable="true"></div>
-            <div id="rulers"></div>
-            <div id="marquee" hidden></div>
+
+      <div class="topbar-right">
+        <button type="button" class="btn-close" id="closeBtn" aria-label="关闭窗口" title="关闭窗口">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Left Parameter Sidebar -->
+    <aside class="sidebar">
+      <!-- 0. 拾取矩形面 -->
+      <section class="section">
+        <div class="section-head">
+          <h2 class="section-title">拾取矩形面</h2>
+          <span class="unit-tag">点击重选</span>
+        </div>
+        <div class="pick-tool-group" role="group" aria-label="拾取矩形面方式">
+          <button type="button" class="pick-btn active" id="pickFaceBtn" title="在模型中直接选中一个矩形面">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g><polygon points="7,3.5 19.5,5.5 17,20.5 4.5,18.5" fill="#EC4899" fill-opacity="0.22" stroke="#EC4899" stroke-width="1.5" stroke-linejoin="round"/><line x1="8.8" y1="12.4" x2="13.6" y2="8.0" stroke="#EC4899" stroke-opacity="0.45" stroke-width="1.23" stroke-linecap="round"/><line x1="10.8" y1="15.8" x2="16.0" y2="11.0" stroke="#EC4899" stroke-opacity="0.35" stroke-width="1.23" stroke-linecap="round"/><circle cx="7" cy="3.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="19.5" cy="5.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="17" cy="20.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="4.5" cy="18.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/></g></svg>
+            <span>选中矩形面</span>
+          </button>
+          <button type="button" class="pick-btn" id="pickDiagBtn" title="在模型中拾取对角两点确定矩形">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g><polygon points="7,3.5 19.5,5.5 17,20.5 4.5,18.5" fill="none" stroke="#0284C7" stroke-opacity="0.48" stroke-width="1.23" stroke-dasharray="2.4 2.1" stroke-linejoin="round"/><line x1="4.5" y1="18.5" x2="19.5" y2="5.5" stroke="#EC4899" stroke-width="1.5" stroke-linecap="round"/><circle cx="4.5" cy="18.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="19.5" cy="5.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/></g></svg>
+            <span>拾取对角点</span>
+          </button>
+          <button type="button" class="pick-btn" id="pick3PtBtn" title="在模型中依次拾取三点定矩形">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g><polyline points="4.5,18.5 7,3.5 19.5,5.5" fill="none" stroke="#0284C7" stroke-opacity="0.48" stroke-width="1.23" stroke-dasharray="2.4 2.1" stroke-linecap="round" stroke-linejoin="round"/><polyline points="4.5,18.5 17,20.5 19.5,5.5" fill="none" stroke="#EC4899" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.5" cy="18.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="17" cy="20.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/><circle cx="19.5" cy="5.5" r="2.27" fill="#ffffff" stroke="#0EA5E9" stroke-width="1.45"/></g></svg>
+            <span>三点定矩形</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 1. 行列布局 -->
+      <section class="section">
+        <div class="section-head">
+          <h2 class="section-title">行列布局</h2>
+          <button type="button" class="btn-link" id="equalizeBtn">恢复均分</button>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label class="field-label" for="colsInput">列数</label>
+            <div class="stepper">
+              <button type="button" id="colsDecBtn" aria-label="减少列数">−</button>
+              <input type="text" id="colsInput" class="num" value="2" />
+              <button type="button" id="colsIncBtn" aria-label="增加列数">+</button>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="rowsInput">行数</label>
+            <div class="stepper">
+              <button type="button" id="rowsDecBtn" aria-label="减少行数">−</button>
+              <input type="text" id="rowsInput" class="num" value="1" />
+              <button type="button" id="rowsIncBtn" aria-label="增加行数">+</button>
+            </div>
           </div>
         </div>
-        <div id="notice" role="status" hidden></div>
-        <div id="settings" role="dialog" aria-label="门扇设置" hidden>
-          <div class="floating-title"><b>门扇设置</b><span id="door-position"></span><button id="close-settings" class="icon-btn" title="收起设置" aria-label="收起设置"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button></div>
-          <div class="cards" id="opening-cards"></div>
-          <p>粗边为铰链侧，选择后只改这一扇。</p>
-          <div class="fields" id="door-sizes"></div>
+        <div class="grid-2">
+          <div class="field">
+            <label class="field-label" for="topClearanceInput">上留空</label>
+            <input type="text" id="topClearanceInput" class="num-input num" value="0" title="支持负数与四则算式（正数向内留空，负数向外加长）" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="bottomClearanceInput">下留空</label>
+            <input type="text" id="bottomClearanceInput" class="num-input num" value="0" title="支持负数与四则算式（正数向内留空，负数向外加长）" />
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 门板规格 -->
+      <section class="section">
+        <div class="section-head">
+          <h2 class="section-title">门板规格</h2>
+          <span class="unit-tag">单位 mm</span>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label class="field-label" for="thicknessInput">门板厚度</label>
+            <input type="text" id="thicknessInput" class="num-input num" value="18" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="offsetInput">
+              <span>进退量</span>
+              <span class="field-hint">+外 −内</span>
+            </label>
+            <input type="text" id="offsetInput" class="num-input num" value="0" title="默认 0，背面贴拾取面，向外长出厚度。向内退一板厚可填 −厚度（如 -18）" />
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 覆盖与留缝 -->
+      <section class="section">
+        <div class="section-head">
+          <h2 class="section-title">覆盖与留缝</h2>
+          <button type="button" class="btn-link" id="toggleSplitGapBtn">横竖缝分设</button>
+        </div>
+
+        <div class="compass-row">
+          <!-- 盖板延伸罗盘 -->
+          <div class="compass-box">
+            <div class="compass-head">
+              <span>盖板延伸</span>
+              <label class="link-check" id="extLinkLabel">
+                <input type="checkbox" id="extLinkedCheck" checked />
+                <span>联动</span>
+              </label>
+            </div>
+            <div class="compass-grid">
+              <input type="text" id="extTop" class="num-input num compass-top" value="0" aria-label="上延伸" title="支持正负数与四则算式（+外扩 −内收）" />
+              <input type="text" id="extLeft" class="num-input num compass-left" value="0" aria-label="左延伸" />
+              <div class="compass-center compass-center-dot" aria-hidden="true"></div>
+              <input type="text" id="extRight" class="num-input num compass-right" value="0" aria-label="右延伸" />
+              <input type="text" id="extBottom" class="num-input num compass-bottom" value="0" aria-label="下延伸" />
+            </div>
+          </div>
+
+          <div class="compass-divider"></div>
+
+          <!-- 预留间隙罗盘 -->
+          <div class="compass-box">
+            <div class="compass-head">
+              <span>预留间隙</span>
+              <label class="link-check">
+                <input type="checkbox" id="gapLinkedCheck" checked />
+                <span>联动</span>
+              </label>
+            </div>
+            <div class="compass-grid">
+              <input type="text" id="gapTop" class="num-input num compass-top" value="2" aria-label="上预留间隙" />
+              <input type="text" id="gapLeft" class="num-input num compass-left" value="2" aria-label="左预留间隙" />
+              <input type="text" id="innerGapInput" class="num-input num compass-center compass-center-gap" value="2" aria-label="门间缝" title="门间缝（独立于四边联动）" />
+              <input type="text" id="gapRight" class="num-input num compass-right" value="2" aria-label="右预留间隙" />
+              <input type="text" id="gapBottom" class="num-input num compass-bottom" value="2" aria-label="下预留间隙" />
+            </div>
+          </div>
+        </div>
+
+        <div class="gap-legend" id="gapLegendRow">
+          <span><span class="blue-dot"></span>中间值为门间缝</span>
+          <span>支持四则算式</span>
+        </div>
+
+        <div class="split-gap-box" id="splitGapBox" style="display:none">
+          <div class="field">
+            <label class="field-label" for="hGapInput">横缝（扣高度）</label>
+            <input type="text" id="hGapInput" class="num-input num" value="2" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="vGapInput">竖缝（扣宽度）</label>
+            <input type="text" id="vGapInput" class="num-input num" value="2" />
+          </div>
+        </div>
+
+        <div class="cover-summary" id="coverSummary">
+          <span class="cover-dot"></span>
+          <span id="coverSummaryText" class="num">相对拾取面：四边各 −2 mm</span>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Right Workspace -->
+    <main class="workspace">
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <span class="toolbar-title">正面预览</span>
+          <span class="mode-pill" id="layoutModePill">2 列 × 1 行</span>
+          <span class="frame-badge num" id="frameSizeBadge"></span>
+        </div>
+        <div class="toolbar-right">
+          <button type="button" class="btn btn-icon" id="undoBtn" disabled title="撤销面板编辑 (Ctrl+Z)" aria-label="撤销">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+          </button>
+          <button type="button" class="btn btn-icon" id="redoBtn" disabled title="重做面板编辑 (Ctrl+Y)" aria-label="重做">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 14 5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>
+          </button>
+          <span class="v-sep"></span>
+          <div class="zoom-group">
+            <button type="button" id="zoomOutBtn" aria-label="缩小">−</button>
+            <span class="zoom-val num" id="zoomVal">100%</span>
+            <button type="button" id="zoomInBtn" aria-label="放大">+</button>
+            <button type="button" id="zoomFitBtn">适配</button>
+          </div>
         </div>
       </div>
-      <div id="context">
-        <div id="hint"><svg class="ico" aria-hidden="true"><use href="#i-mouse"/></svg><span id="selection-summary"></span></div>
-        <div id="actions">
-          <small id="shortcuts">按住 <kbd>Ctrl</kbd> 多选</small>
-          <button id="open-tiny" hidden>开向</button>
-          <button id="pair" class="suggestion" hidden><svg class="ico" aria-hidden="true"><use href="#i-pair"/></svg>设为对开</button>
-          <button id="batch" aria-expanded="false" hidden>批量开向<svg class="ico" aria-hidden="true"><use href="#i-down"/></svg></button>
-          <div id="batch-menu" class="popover cards" hidden></div>
+
+      <!-- Canvas Stage -->
+      <div class="canvas-stage" id="canvasStage">
+        <div class="toast-bar" id="toastBar" role="status" aria-live="polite"></div>
+
+        <div class="board-wrap" id="boardWrap">
+          <button type="button" class="select-all-btn" id="selectAllBtn">全选格子</button>
+          <div class="board-frame" id="boardFrame"></div>
+        </div>
+
+        <div class="stage-picked-badge num" id="stagePickedBadge">拾取面 900 × 720 mm</div>
+
+        <!-- Door Settings Popover -->
+        <div class="popover" id="doorPopover" role="dialog" aria-label="门扇设置">
+          <div class="popover-head">
+            <div>
+              <span class="popover-title">门扇设置</span>
+              <span class="popover-sub" id="popoverSub">第 1 行 · 第 1 列</span>
+            </div>
+            <button type="button" class="btn-close" id="popoverCloseBtn" aria-label="关闭门扇设置">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+          <div class="swing-cards" id="swingCards"></div>
+          <div class="popover-note">粗边为铰链侧，选择后只改这一扇。</div>
+          <div class="popover-dims">
+            <div class="field">
+              <label class="field-label" id="popWidthLabel" for="popWidthInput">宽度 (mm)</label>
+              <div class="dim-lock-group">
+                <input type="text" id="popWidthInput" class="num" />
+                <button type="button" class="lock-btn" id="popWidthLockBtn" aria-label="锁定宽度">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <rect x="4" y="11" width="16" height="10" rx="2"/>
+                    <path class="shackle-open" d="M7 11V7a5 5 0 0 1 10 0"/>
+                    <path class="shackle-closed" d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label" id="popHeightLabel" for="popHeightInput">高度 (mm)</label>
+              <div class="dim-lock-group">
+                <input type="text" id="popHeightInput" class="num" />
+                <button type="button" class="lock-btn" id="popHeightLockBtn" aria-label="锁定高度">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <rect x="4" y="11" width="16" height="10" rx="2"/>
+                    <path class="shackle-open" d="M7 11V7a5 5 0 0 1 10 0"/>
+                    <path class="shackle-closed" d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-      <div id="confirmation" role="alert" hidden>
-        <span id="confirm-text"></span><div id="decisions"></div>
+
+      <!-- Context Action Bar -->
+      <div class="context-bar" id="contextBar"></div>
+    </main>
+
+    <!-- Fixed Bottom Bar -->
+    <footer class="bottombar">
+      <div class="bottom-left">
+        <select class="preset-select" id="presetSelect" aria-label="选择配置">
+          <option value="">选择配置</option>
+        </select>
+        <button type="button" class="btn" id="savePresetBtn">保存配置</button>
+        <button type="button" class="btn btn-icon" id="morePresetBtn" title="删除自定义配置" aria-label="更多配置操作">⋯</button>
       </div>
-    </section>
-  </main>
-  <footer>
-    <div id="configs">
-      <div class="select-box">
-        <select id="config-select" aria-label="选择配置"><option value="">选择配置</option></select><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg>
+
+      <div class="bottom-mid">
+        <span class="stats-text num" id="statsText">已布置 <strong>2</strong> 扇</span>
       </div>
-      <button id="btn-save" title="保存配置" aria-label="保存配置"><svg class="ico" aria-hidden="true"><use href="#i-save"/></svg><span>保存配置</span></button>
-      <button id="more" class="icon-btn" title="更多配置操作" aria-label="更多配置操作"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></button>
-      <div id="config-pop" class="popover" hidden>
-        <div class="floating-title"><b id="config-title"></b><button id="close-config" class="icon-btn" title="关闭配置操作" aria-label="关闭配置操作"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button></div>
-        <input id="config-name" maxlength="30" placeholder="输入配置名称" aria-label="配置名称">
-        <select id="delete-name" aria-label="要删除的自定义配置"></select>
-        <button id="config-submit"></button>
+
+      <div class="bottom-right">
+        <button type="button" class="btn btn-danger" id="cancelBtn" style="height:40px;padding:0 18px;font-size:14px">取消</button>
+        <button type="button" class="btn btn-primary" id="generateBtn">生成 2 扇</button>
       </div>
+    </footer>
+  </div>
+
+  <!-- Universal In-Page Modal -->
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <span class="modal-title" id="modalTitle">标题</span>
+        <button type="button" class="btn-close" id="modalCloseBtn" aria-label="关闭弹窗">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot"></div>
     </div>
-    <div id="statistics">已布置 <strong id="total">0</strong> 扇<span>，留空 0 格</span></div>
-    <div class="final">
-      <button id="btn-cancel">取消</button>
-      <button id="btn-confirm" disabled><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span id="generate-label">生成 0 扇</span></button>
-    </div>
-  </footer>
-  <div id="pick-strip" hidden><span>在模型中重新拾取 · Tab 切换方式</span><button id="cancel-pick">取消重取</button></div>
+  </div>
+
   <script src="bridge.js"></script>
   <script src="canvas.js"></script>
   <script src="dialog.js"></script>
