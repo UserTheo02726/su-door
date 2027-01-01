@@ -11,10 +11,9 @@ module SuDoor
     KEY_CONFIGS = 'configs'
     MAX_NAME_LENGTH = 30
     PRESETS = {
-      '外框生成' => Params.preset('outer', 'overlay', 0.0),
-      '内空全盖' => Params.preset('opening', 'overlay', Params::OPENING_EXTENSION),
-      '内空半盖' => Params.preset('opening', 'overlay', Params::OPENING_EXTENSION / 2),
-      '内嵌门板' => Params.preset('opening', 'inset', 0.0)
+      '全盖 18mm' => Params.preset(18.0),
+      '半盖 9mm' => Params.preset(9.0),
+      '内嵌门板' => Params.preset(0.0, -18.0)
     }.freeze
 
     class SketchupStore
@@ -52,7 +51,7 @@ module SuDoor
     end
 
     def config_names(store: default_store)
-      configs(store: store).keys.sort
+      (configs(store: store).keys - PRESETS.keys).sort
     end
 
     def save_config(name, prefs, overwrite: false, store: default_store)
@@ -63,21 +62,25 @@ module SuDoor
       all = configs(store: store, for_update: true)
       return { ok: false, confirm: true, name: clean } if all.key?(clean) && !overwrite
 
-      all[clean] = prefs
+      all[clean] = Params.read_config(prefs)
       write_json(KEY_CONFIGS, all, store: store)
-      { ok: true, name: clean, names: all.keys.sort }
+      { ok: true, name: clean, names: (all.keys - PRESETS.keys).sort }
     end
 
     def delete_config(name, store: default_store)
       key = normalize_name(name)
+      return { ok: false, error: '内置配置不可删除' } if PRESETS.key?(key)
+
       all = configs(store: store, for_update: true)
       removed = !all.delete(key).nil?
       write_json(KEY_CONFIGS, all, store: store) if removed
-      { ok: removed, name: key, names: all.keys.sort, error: removed ? nil : '未找到该配置' }
+      { ok: removed, name: key, names: (all.keys - PRESETS.keys).sort, error: removed ? nil : '未找到该配置' }
     end
 
     def load_config(name, store: default_store)
-      configs(store: store)[normalize_name(name)]
+      key = normalize_name(name)
+      raw = PRESETS.fetch(key) { configs(store: store)[key] }
+      Params.read_config(raw) unless raw.nil?
     end
 
     def normalize_name(name)

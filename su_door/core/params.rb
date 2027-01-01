@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'strscan'
 require_relative '../version'
 
 module SuDoor
@@ -15,15 +16,78 @@ module SuDoor
 
   module Params
     MAX_CELLS = 10_000
-    OPENING_EXTENSION = 18.0
-    DECIMAL = /\A[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?\z/
     SIDES = %w[top right bottom left].freeze
     OPENINGS = %w[left right up down].freeze
-    BASES = %w[outer opening].freeze
-    MOUNTS = %w[overlay inset].freeze
     LINKS = %w[extension_linked gap_linked gap_split].freeze
-    CONFIG_KEYS = (%w[basis mount door_thickness offset extension gap vertical_gap horizontal_gap] + LINKS).freeze
+    CONFIG_KEYS = %w[door_thickness offset extension gap vertical_gap horizontal_gap].freeze
     LENGTHS = %w[blank_top blank_bottom door_thickness offset vertical_gap horizontal_gap].freeze
+
+    # 只识别十进制数和四则运算。每一步都检查溢出，避免中间结果被后续运算掩盖。
+    class Expression
+      def initialize(text, field)
+        @scanner = StringScanner.new(text.tr('×÷＋＊／（）−－', '*/+*/()-'))
+        @field = field
+      end
+
+      def parse
+        result = expression(0)
+        raise Rejected.new('expression', @field) unless @scanner.eos?
+
+        result
+      end
+
+      private
+
+      def take(pattern)
+        @scanner.skip(/\s*/)
+        @scanner.scan(pattern)
+      end
+
+      def expression(depth)
+        value = product(depth)
+        while (op = take(/[+-]/))
+          right = product(depth)
+          value = finite(op == '+' ? value + right : value - right)
+        end
+        value
+      end
+
+      def product(depth)
+        value = factor(depth)
+        while (op = take(%r{[*/]}))
+          right = factor(depth)
+          raise Rejected.new('division_by_zero', @field) if op == '/' && right.zero?
+
+          value = finite(op == '*' ? value * right : value / right)
+        end
+        value
+      end
+
+      def factor(depth)
+        sign = 1
+        while (op = take(/[+-]/))
+          sign = -sign if op == '-'
+        end
+        if take(/\(/)
+          raise Rejected.new('expression', @field) if depth >= 64
+
+          value = expression(depth + 1)
+          raise Rejected.new('expression', @field) unless take(/\)/)
+        else
+          number = take(/(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/)
+          raise Rejected.new('expression', @field) unless number
+
+          value = finite(number.to_f)
+        end
+        sign * value
+      end
+
+      def finite(value)
+        raise Rejected.new('non_finite', @field) unless value.finite?
+
+        value
+      end
+    end
 
     module_function
 
@@ -34,7 +98,7 @@ module SuDoor
     def defaults
       {
         'cols' => 2, 'rows' => 1, 'blank_top' => 0.0, 'blank_bottom' => 0.0,
-        'basis' => 'outer', 'mount' => 'overlay', 'door_thickness' => 18.0, 'offset' => 0.0,
+        'door_thickness' => 18.0, 'offset' => 0.0,
         'extension' => sides(0.0), 'gap' => sides(2.0),
         'vertical_gap' => 2.0, 'horizontal_gap' => 2.0,
         'extension_linked' => true, 'gap_linked' => true, 'gap_split' => false
@@ -42,12 +106,11 @@ module SuDoor
     end
 
     def number(value, field)
-      unless value.is_a?(Numeric) || (value.is_a?(String) && value.strip.match?(DECIMAL))
-        raise Rejected.new('number', field)
-      end
+      return Expression.new(value, field).parse if value.is_a?(String)
+      raise Rejected.new('number', field) unless value.is_a?(Numeric)
 
       result = Float(value, exception: false)
-      raise Rejected.new('number', field) unless result&.finite?
+      raise Rejected.new('non_finite', field) unless result&.finite?
 
       result
     end
@@ -93,11 +156,6 @@ module SuDoor
         raise Rejected.new('integer', field) unless value.positive? && value == value.to_i
 
         params.merge(field => value.to_i)
-      when 'basis', 'mount'
-        choices = field == 'basis' ? BASES : MOUNTS
-        raise Rejected.new('choice', field) unless choices.include?(raw)
-
-        params.merge(field => raw)
       when *LENGTHS
         params.merge(field => number(raw, field))
       else
@@ -110,18 +168,33 @@ module SuDoor
       end
     end
 
+    # 直接调用布局、会话编辑和配置导入共用数值解析与校验。
+    def normalize(params)
+      obsolete = %w[basis mount].find { |key| params.key?(key) }
+      raise Rejected.new('field', obsolete) if obsolete
+
+      result = params.dup
+      %w[cols rows].each { |key| result = change(result, key, params[key]) }
+      LENGTHS.each { |key| result[key] = number(params[key], key) }
+      %w[extension gap].each do |group|
+        values = params[group]
+        raise Rejected.new('field', group) unless values.is_a?(Hash)
+
+        result[group] = SIDES.to_h { |side| [side, number(values[side], "#{group}.#{side}")] }
+      end
+      validate!(result)
+      result
+    end
+
     def validate!(params)
       if params['cols'] * params['rows'] > MAX_CELLS
         raise Rejected.new('limit', 'grid', limit: MAX_CELLS)
-      end
-      if params['mount'] == 'inset' && params['basis'] != 'opening'
-        raise Rejected.new('inset_basis', 'basis')
       end
       unless params['door_thickness'].positive?
         raise Rejected.new('positive', 'door_thickness', delta_mm: -params['door_thickness'])
       end
 
-      %w[blank_top blank_bottom vertical_gap horizontal_gap].each do |key|
+      %w[vertical_gap horizontal_gap].each do |key|
         raise Rejected.new('negative', key, delta_mm: -params[key]) if params[key].negative?
       end
       params['gap'].each do |side, value|
@@ -133,47 +206,47 @@ module SuDoor
       params.slice(*CONFIG_KEYS).merge('gap' => params['gap'].dup, 'extension' => params['extension'].dup)
     end
 
-    def preset(basis, mount, extension)
-      config(defaults.merge('basis' => basis, 'mount' => mount, 'extension' => sides(extension)))
+    def preset(extension, offset = 0.0)
+      values = config(defaults.merge('extension' => sides(extension), 'offset' => offset))
+      values.each_value(&:freeze)
+      values.freeze
     end
 
-    # v0.1 的内嵌深度量到门背，旧边缝的平均值仅在载入时换算一次。
     def read_config(raw)
-      raise Rejected.new('invalid_config', 'config') unless raw.is_a?(Hash) && raw.key?('mount')
-
-      result = defaults
-      CONFIG_KEYS.each do |field|
-        next unless raw.key?(field)
-
-        if %w[extension gap].include?(field)
-          raise Rejected.new('invalid_config', field) unless raw[field].is_a?(Hash)
-
-          SIDES.each do |side|
-            result = change(result, "#{field}.#{side}", raw[field][side])
-          end
-        else
-          result = change(result, field, raw[field])
-        end
+      unless raw.is_a?(Hash) && (raw.keys & (CONFIG_KEYS + %w[mount basis])).any?
+        raise Rejected.new('invalid_config', 'config')
       end
-      unless raw.key?('basis')
-        inset = result['mount'] == 'inset'
-        needs_opening = inset || result['extension'].values.any?(&:positive?)
-        result['basis'] = needs_opening ? 'opening' : 'outer'
-        if inset
-          depth = number(raw.fetch('inset_depth', result['door_thickness']), 'inset_depth')
-          result['offset'] = result['door_thickness'] - depth
-        end
-        gap = result['gap']
-        result['vertical_gap'] = gap['left'] / 2.0 + gap['right'] / 2.0
-        result['horizontal_gap'] = gap['top'] / 2.0 + gap['bottom'] / 2.0
+
+      values = defaults.merge(raw.slice(*CONFIG_KEYS))
+      migrate_legacy!(values, raw) if raw.key?('basis') || raw.key?('mount')
+      config(normalize(values))
+    end
+
+    # 旧内嵌配置有两种量法。带基准的进退量指向门正面，更早的深度直接量到门背。
+    def migrate_legacy!(values, raw)
+      basis = raw['basis']
+      mount = raw['mount']
+      unless %w[overlay inset].include?(mount) && (!raw.key?('basis') || %w[outer opening].include?(basis))
+        raise Rejected.new('invalid_config', 'config')
       end
-      %w[extension gap].each do |group|
-        flag = "#{group}_linked"
-        result[flag] = result[group].values.uniq.size == 1 unless raw.key?(flag)
+      if mount == 'inset'
+        values['extension'] = sides(0.0)
+        values['offset'] = if basis
+                             number(values['offset'], 'offset') - number(values['door_thickness'], 'door_thickness')
+                           else
+                             -number(raw.fetch('inset_depth', values['door_thickness']), 'inset_depth')
+                           end
+      elsif basis == 'opening' && !raw.key?('extension')
+        values['extension'] = sides(18.0)
       end
-      result['gap_split'] = true if result['vertical_gap'] != result['horizontal_gap']
-      validate!(result)
-      config(result)
+      return if basis
+
+      gap = values['gap']
+      raise Rejected.new('invalid_config', 'gap') unless gap.is_a?(Hash)
+
+      { 'vertical_gap' => %w[left right], 'horizontal_gap' => %w[top bottom] }.each do |key, (a, b)|
+        values[key] = number(gap[a], "gap.#{a}") / 2 + number(gap[b], "gap.#{b}") / 2
+      end
     end
   end
 end

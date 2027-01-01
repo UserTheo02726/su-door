@@ -2,7 +2,7 @@
 
 require_relative 'test_helper'
 require_relative '../su_door/host/config_store'
-require_relative '../su_door/core/params'
+require_relative '../su_door/core/session'
 
 SAMPLE_PREFS = SuDoor::Params.config(SuDoor::Params.defaults).freeze
 
@@ -28,7 +28,7 @@ T.test('配置：保存、列举、加载、覆盖与删除命名配置') do
   T.assert(res2[:ok])
   T.assert_equal(4, SuDoor::ConfigStore.load_config('标准 外盖', store: store)['offset'])
 
-  SuDoor::ConfigStore.save_config('内嵌', SAMPLE_PREFS.merge('mount' => 'inset'), store: store)
+  SuDoor::ConfigStore.save_config('内嵌', SAMPLE_PREFS.merge('offset' => -18), store: store)
   T.assert_equal(['内嵌', '标准 外盖'], SuDoor::ConfigStore.config_names(store: store))
 
   del = SuDoor::ConfigStore.delete_config('内嵌', store: store)
@@ -76,5 +76,85 @@ T.test('配置：默认存储使用插件专属 section 并读写 JSON') do
   fake.define_singleton_method(:read) { |section, key, default| calls << [:read, section, key, default]; nil }
   fake.define_singleton_method(:write) { |section, key, value| calls << [:write, section, key, value] }
   SuDoor::ConfigStore.save_config('测试', { 'offset' => 2 }, store: fake)
-  T.assert_equal([:write, 'su-door', 'configs', '{"测试":{"offset":2}}'], calls.last)
+  T.assert_equal([:write, 'su-door', 'configs'], calls.last.first(3))
+  T.assert_equal({ '测试' => SAMPLE_PREFS.merge('offset' => 2) }, JSON.parse(calls.last.last))
+end
+
+T.test('三套内置配置受保护，加载副本可独立修改') do
+  store = SuDoorMemoryStore.new
+  expected = { '全盖 18mm' => [18, 0], '半盖 9mm' => [9, 0], '内嵌门板' => [0, -18] }
+  T.assert_equal(expected.keys, SuDoor::ConfigStore::PRESETS.keys)
+  expected.each do |name, (extension, offset)|
+    config = SuDoor::ConfigStore.load_config(name, store: store)
+    T.assert_equal([18, offset, 2, 2], config.values_at('door_thickness', 'offset', 'horizontal_gap', 'vertical_gap'))
+    T.assert_equal(SuDoor::Params.sides(extension), config['extension'])
+    T.assert_equal(SuDoor::Params.sides(2), config['gap'])
+    T.assert(!SuDoor::ConfigStore.save_config(" #{name} ", SAMPLE_PREFS, overwrite: true, store: store)[:ok])
+    T.assert(!SuDoor::ConfigStore.delete_config(name, store: store)[:ok])
+    config['extension']['left'] = 99
+    T.assert_equal(extension, SuDoor::ConfigStore.load_config(name, store: store)['extension']['left'])
+    T.assert_raises(FrozenError) { SuDoor::ConfigStore::PRESETS[name]['gap']['left'] = 0 }
+  end
+  T.assert_equal(nil, store.read('su-door', 'configs', nil))
+end
+
+T.test('旧外框、内空和内嵌自定义配置按实际延伸与门背位置只读迁移') do
+  store = SuDoorMemoryStore.new
+  extension = { 'left' => 3, 'right' => 9, 'top' => 0, 'bottom' => -2 }
+  old = SAMPLE_PREFS.merge('mount' => 'overlay', 'extension' => extension, 'offset' => -3, 'door_thickness' => 21)
+  raw = JSON.generate(
+    '外框' => old.merge('basis' => 'outer'),
+    '内空' => old.merge('basis' => 'opening'),
+    '内嵌' => old.merge('basis' => 'opening', 'mount' => 'inset'),
+    '早期' => old.merge('mount' => 'inset', 'inset_depth' => 26,
+                       'gap' => { 'left' => 1, 'right' => 4, 'top' => 3, 'bottom' => 5 })
+  )
+  store.corrupt('su-door', 'configs', raw)
+  %w[外框 内空].each do |name|
+    config = SuDoor::ConfigStore.load_config(name, store: store)
+    T.assert_equal(extension, config['extension'])
+    T.assert_equal(-3, config['offset'])
+    T.assert_equal(SuDoor::Params::CONFIG_KEYS.sort, config.keys.sort)
+  end
+  inset = SuDoor::ConfigStore.load_config('内嵌', store: store)
+  T.assert_equal(SuDoor::Params.sides(0), inset['extension'])
+  T.assert_equal(-24, inset['offset'])
+  session = SuDoor::Session.new(T.region)
+  T.assert(session.apply('type' => 'apply_config', 'config' => inset)['ok'])
+  T.assert_equal([-24, -3], session.state['layout']['bounds'].values_at('z0', 'z1'))
+  early = SuDoor::ConfigStore.load_config('早期', store: store)
+  T.assert_equal([-26, 2.5, 4], early.values_at('offset', 'vertical_gap', 'horizontal_gap'))
+  T.assert_equal(raw, store.read('su-door', 'configs', nil))
+end
+
+T.test('只保存正交实值，非法旧配置不改原存储') do
+  store = SuDoorMemoryStore.new
+  prefs = SuDoor::Params.defaults.merge('cols' => 5, 'blank_bottom' => 50, 'offset' => '−18 / 2', 'locks' => [1])
+  T.assert(SuDoor::ConfigStore.save_config('测试', prefs, store: store)[:ok])
+  raw = store.read('su-door', 'configs', nil)
+  T.assert_equal(SAMPLE_PREFS.merge('offset' => -9), JSON.parse(raw)['测试'])
+  T.assert_raises(SuDoor::Rejected) do
+    SuDoor::ConfigStore.save_config('未知', prefs.merge('mount' => 'unknown'), store: store)
+  end
+  T.assert_equal(raw, store.read('su-door', 'configs', nil))
+end
+
+T.test('应用配置保留网格、开向、留空和锁，跨轴冲突整体回退') do
+  session = SuDoor::Session.new(T.region)
+  T.assert(T.set(session, 'rows', 2)['ok'])
+  T.assert(T.set(session, 'blank_top', -10)['ok'])
+  T.assert(session.apply('type' => 'lock', 'axis' => 'row', 'index' => 1)['ok'])
+  T.assert(session.apply('type' => 'opening', 'id' => '1-1', 'opening' => 'up')['ok'])
+  preset = SuDoor::ConfigStore::PRESETS['半盖 9mm']
+  T.assert(session.apply('type' => 'apply_config', 'config' => preset)['ok'])
+  before = session.state
+  T.assert_equal([2, 2, -10], before['params'].values_at('cols', 'rows', 'blank_top'))
+  T.assert_equal('up', before['layout']['doors'].first['opening'])
+  T.assert_equal([false, true], before['layout']['locks']['row'])
+  T.assert_equal(362, before['layout']['heights'].last)
+  conflict = SAMPLE_PREFS.merge('horizontal_gap' => 400)
+  result = session.apply('type' => 'apply_config', 'config' => conflict)
+  T.assert(!result['ok'])
+  T.assert_equal(36, result['error']['delta_mm'])
+  T.assert(session.state.equal?(before))
 end
