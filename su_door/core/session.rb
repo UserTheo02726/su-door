@@ -10,8 +10,12 @@ module SuDoor
     def initialize(region)
       params = Params.defaults
       @picked = region
-      @extensions = { 'outer' => params['extension'], 'opening' => Params.sides(Params::OPENING_EXTENSION) }
-      @state = { 'region' => region, 'params' => params, 'revision' => 0, 'layout' => nil }
+      @extensions = {
+        'outer' => params.slice('extension', 'extension_linked'),
+        'opening' => { 'extension' => Params.sides(Params::OPENING_EXTENSION), 'extension_linked' => true }
+      }
+      @state = { 'region' => region, 'params' => params, 'revision' => 0, 'layout' => nil,
+                 'selection' => [], 'can_pair' => false }
       @state['layout'] = Layout.compute(region, params)
     rescue Rejected => e
       @state['error'] = e.details
@@ -21,28 +25,32 @@ module SuDoor
       params = @state['params']
       layout = @state['layout']
       region = @state['region']
+      reset_selection = false
       case intent.fetch('type')
+      when 'select'
+        return select_doors(intent)
       when 'set'
-        field = intent['field']
-        params = Params.change(params, field, intent['value'])
-        if field == 'basis'
-          params = params.merge('extension' => @extensions.fetch(params['basis']))
-        end
+        params = Params.edit(params, intent)
+        params = params.merge(@extensions.fetch(params['basis'])) if intent['field'] == 'basis'
         candidate = Layout.compute(region, params, layout)
-        inherit_grid!(layout, candidate, intent) if layout && grid_changed?(params)
+        reset_selection = grid_changed?(params)
+        inherit_grid!(layout, candidate, intent) if layout && reset_selection
       when 'resize'
         candidate = Layout.compute(region, params, layout, resize: intent)
-      when 'opening'
+      when 'opening', 'batch_opening', 'pair'
         raise Rejected.new('count', 'grid') unless layout
 
-        candidate = Layout.change_opening(layout, intent['id'], intent['opening'])
+        ids = intent['type'] == 'opening' ? [intent['id']] : @state['selection']
+        direction = intent['type'] == 'pair' ? 'pair' : intent['opening']
+        candidate = Opening.apply(layout, ids, direction)
       when 'apply_config'
-        config = Params.read_config(intent['config'])
-        if (!intent['config'].key?('basis') || config['basis'] != params['basis']) && !intent['confirmed']
-          raise Rejected.new('confirm_basis', config['basis'])
-        end
-        params = params.merge(config)
+        params = configured(params, intent)
         candidate = Layout.compute(region, params, layout)
+      when 'repick'
+        region = intent.fetch('region')
+        params = configured(params, intent) if intent.key?('config')
+        candidate = Layout.compute(region, params, layout)
+        @picked = region
       when 'flip'
         region = region['flipped'] ? @picked : flip(@picked)
         candidate = layout
@@ -51,9 +59,11 @@ module SuDoor
       end
 
       if candidate != layout || params != @state['params'] || region != @state['region']
-        @extensions[params['basis']] = params['extension']
-        @state = { 'region' => region, 'params' => params, 'layout' => candidate,
-                   'revision' => @state['revision'] + 1 }
+        @extensions[params['basis']] = params.slice('extension', 'extension_linked')
+        @state = @state.merge('region' => region, 'params' => params, 'layout' => candidate,
+                              'revision' => @state['revision'] + 1)
+        @state.delete('error') if candidate
+        @state.merge!('selection' => [], 'can_pair' => false) if reset_selection
       end
       { 'ok' => true }
     rescue Rejected => e
@@ -70,6 +80,29 @@ module SuDoor
 
     private
 
+    def configured(params, intent)
+      config = Params.read_config(intent['config'])
+      if (!intent['config'].key?('basis') || config['basis'] != params['basis']) && !intent['confirmed']
+        raise Rejected.new('confirm_basis', config['basis'])
+      end
+      config.merge!(@extensions.fetch(config['basis'])) if config['mount'] == 'inset'
+      params.merge(config)
+    end
+
+    def select_doors(intent)
+      layout = @state['layout']
+      raise Rejected.new('count', 'grid') unless layout
+
+      ids = intent['ids']
+      if intent['toggle']
+        original = @state['selection']
+        ids = (original - ids) + (ids - original)
+      end
+      selected = Opening.selected(layout, ids)
+      @state = @state.merge('selection' => selected.map { |door| door['id'] }, 'can_pair' => Opening.pair?(selected))
+      { 'ok' => true }
+    end
+
     def grid_changed?(params)
       params.values_at('cols', 'rows') != @state['params'].values_at('cols', 'rows')
     end
@@ -79,9 +112,9 @@ module SuDoor
       keys = %w[x y w h]
       custom = before['doors'].reject { |door| door['opening'] == Layout.default_opening(door['col']) }
       changes = custom.to_h { |door| [door.values_at(*keys), door] }
-      after['doors'].each do |door|
+      after['doors'].map! do |door|
         match = changes.delete(door.values_at(*keys))
-        door['opening'] = match['opening'] if match
+        match ? Opening.orient(door, match['opening']) : door
       end
       manual = before['widths'].uniq.size > 1 || before['heights'].uniq.size > 1
       return if intent['confirmed'] || (!manual && changes.empty?)

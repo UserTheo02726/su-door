@@ -11,7 +11,7 @@
 - **机制与策略分离**。计算层负责几何、约束和校验，返回可定位的结构化结果。视图负责文案、显示精度、交互反馈和确认入口。禁止在 JS、预览器或写入器中再实现一套尺寸算法。
 - **显式操作、原子回退**。新命令使用干净默认值，配置由用户主动选用。先试算再提交，失败保留草稿和上一份有效布局。只有点击「生成 N 扇」才能写入模型。
 
-目标为 Windows 桌面版 SketchUp 2024 及以上，使用 Ruby API、本地 `UI::HtmlDialog` 和 RBZ。Step 1 已在 2025.0 和 2026.0 验证，2024 尚未实机验证。
+目标为 Windows 桌面版 SketchUp 2024 及以上，使用 Ruby API、本地 `UI::HtmlDialog` 和 RBZ。Step 2 已在 2025.0 和 2026.0 验证，2024 尚未实机验证。
 
 ## 2. 目录分层与数据契约
 
@@ -102,8 +102,8 @@ su-door/
 - JS 单测：`node --test test/bridge.test.js`。
 - SketchUp 集成测试：`pwsh -NoProfile -ExecutionPolicy Bypass -File tools/test.ps1`（通过 `-RubyStartup` 启动本机 SketchUp 运行 `test/run_tests.rb`，结果写入 `tmp/test_result.txt`）。
 - 打包 RBZ：`pwsh -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1`（输出 `dist/su-door-<version>.rbz` 并回读校验条目，仅允许写入工作区内）。
-- 开发加载：在 SketchUp Ruby 控制台执行 `load '<工作区>/tools/dev_load.rb'`，然后从菜单 **扩展 → su-door 柜门生成** 使用。
-- 前端语法检查：`node --check su_door/ui/bridge.js` 与 `node --check su_door/ui/dialog.js`。
+- 开发加载：在 SketchUp Ruby 控制台执行 `load '<工作区>/tools/dev_load.rb'`，然后从菜单 **扩展 → su-door 柜体门板** 使用。
+- 前端语法检查：`node --check su_door/ui/canvas.js`、`node --check su_door/ui/bridge.js` 与 `node --check su_door/ui/dialog.js`。
 
 每步验证门禁：
 

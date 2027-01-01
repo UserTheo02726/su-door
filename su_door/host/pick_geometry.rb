@@ -50,9 +50,10 @@ module SuDoor
         end
       end
 
-      normal = face.normal
-      normal = normal.transform(transform) if transform
-      normal = unit(normal)
+      # 用变换后的两条边求垂线，兼容镜像与非均匀缩放。
+      normal = unit(sub(pts[1], pts[0]).cross(sub(pts[3], pts[0])))
+      reference = transform ? face.normal.transform(transform) : face.normal
+      normal = scale(normal, -1.0) if normal && normal.dot(reference).negative?
       return failure(:face, '所选面法线无效，请换一个面或改用两点/三点方式') unless normal
 
       { ok: true, corners: pts, normal: normal }
@@ -61,11 +62,12 @@ module SuDoor
     # A 选面：由面生成画板区域。“上”方向取矩形自身边方向中最接近参考方向的边：
     # 非水平面以世界 Z 轴在面内的投影为参考，水平面以相机上方向为参考。
     # 只在矩形自身边方向中选“上”，可保证生成区域与所选面完全重合（即使面在平面内旋转过）。
-    def space_from_face(face, camera_up: nil, transform: nil)
+    def space_from_face(face, camera_up: nil, transform: nil, view_direction: nil)
       checked = validate_face(face, transform)
       return checked unless checked[:ok]
 
       n = checked[:normal]
+      n = scale(n, -1.0) if view_direction && n.dot(view_direction).positive?
       up = pick_edge_up(checked[:corners], n, camera_up)
       return failure(:face, '无法确定该面的“上方”方向，请换一个面或改用两点/三点方式') unless up
 

@@ -3,24 +3,25 @@
 
   const get = id => document.getElementById(id);
   const bridge = new DoorBridge(json => window.sketchup.dispatch(json), render);
-  const fields = Array.from(document.querySelectorAll('.left-panel input[inputmode]'));
-  const openings = { left: ['左开', '←'], right: ['右开', '→'], up: ['上翻', '↑'], down: ['下翻', '↓'] };
+  const fields = Array.from(document.querySelectorAll('#parameters input[inputmode]'));
+  const preview = new DoorCanvas.Preview(intent => bridge.submit(intent), setInput);
+  const dirty = new Set();
+  let configValue = '';
+  let noticeTimer;
   const labels = {
-    col: '列宽', row: '行高', height: '高度', grid: '分格', door_thickness: '门厚',
+    inner_gap: '门间缝', col: '列宽', row: '行高', height: '高度', grid: '分格', door_thickness: '门厚',
     offset: '进退量', vertical_gap: '竖缝', horizontal_gap: '横缝', cols: '列数', rows: '行数',
     blank_top: '上留空', blank_bottom: '下留空',
     'gap.top': '上边缝', 'gap.bottom': '下边缝', 'gap.left': '左边缝', 'gap.right': '右边缝',
     'extension.top': '上延伸', 'extension.bottom': '下延伸',
     'extension.left': '左延伸', 'extension.right': '右延伸'
   };
-  const modes = { face: '选面', two_points: '两点', three_points: '三点' };
+  const sides = { top: '上', bottom: '下', left: '左', right: '右' };
   const basis = { outer: '柜体外框', opening: '柜口内空' };
   const drafts = new Map();
   let pressedCount = null;
 
-  function display(value) {
-    return String(Number(value.toFixed(6)));
-  }
+  const display = DoorCanvas.precision;
 
   function keyOf(input) {
     return input.dataset.key || input.id.replace(/^(extension|gap)_/, '$1.');
@@ -41,12 +42,15 @@
       negative: where + '不能为负数',
       blank: '上下留空之和须小于拾取高度',
       space: where + index + ' 扣除留缝及定尺后须大于 0',
+      pair: '请选中两扇左右相邻、上下齐平的门',
+      selection: '请重新选择有效门扇',
+      confirm_join: '横缝和竖缝不同，请选择要保留的缝宽。',
       fixed: '外包两侧固定，无法修改此尺寸',
       door: '请检查门扇 ' + target + ' 的尺寸和开向',
       closure: where + ' 分格未闭合，请检查尺寸',
       count: '生成数量已变化，请核对后再次点击生成',
       shared: '当前正在编辑共享组件，请退出编辑层后重新拾取',
-      reference: '参考几何已变化，请关闭面板后重新拾取',
+      reference: '参考几何已变化，请重新拾取',
       context: '模型或编辑层已变化，请返回原编辑层或重新拾取',
       pending: '请先完成或取消当前操作',
       invalid: '请先修正无效输入',
@@ -61,124 +65,145 @@
     return (messages[error.code] || error.message || '操作失败，请核对输入') + delta;
   }
 
-  function setInput(input, value, invalid) {
+  function setInput(input, value, axis) {
     const key = keyOf(input);
-    const text = drafts.has(key) ? drafts.get(key) : display(value);
+    const text = drafts.get(key) ?? DoorCanvas.dimension(value, axis);
     if (input.value !== text) input.value = text;
-    input.setAttribute('aria-invalid', String(Boolean(invalid[key])));
+    input.setAttribute('aria-invalid', String(Boolean(bridge.current.invalid[key])));
+  }
+
+  function renderParams({ params, region, layout }) {
+    get('basis').value = params.basis;
+    get('region-size').textContent = display(region.width_mm) + ' × ' + display(region.height_mm) + ' mm';
+    get('btn-flip').setAttribute('aria-pressed', String(region.flipped));
+    for (const button of document.querySelectorAll('[data-step]')) {
+      button.disabled = button.dataset.step === '-1' && params[button.dataset.field] <= 1;
+    }
+    for (const button of document.querySelectorAll('[data-mount]')) {
+      button.setAttribute('aria-pressed', String(params.mount === button.dataset.mount));
+    }
+    const inset = params.mount === 'inset';
+    get('extension-compass').classList.toggle('disabled', inset);
+    get('extension_linked').disabled = inset;
+    for (const id of ['gap_linked', 'extension_linked']) get(id).checked = params[id];
+    for (const input of fields) {
+      const [name, side] = keyOf(input).split('.');
+      input.disabled = name === 'extension' && inset;
+      const value = name === 'inner_gap' ? params.vertical_gap : side ? params[name][side] : params[name];
+      setInput(input, input.disabled ? 0 : value);
+    }
+    get('inner_gap').hidden = get('gap-note').hidden = params.gap_split;
+    get('split-gaps').hidden = !params.gap_split;
+    get('toggle-gaps').textContent = params.gap_split ? '恢复共用' : '横竖缝分设';
+    get('cover').hidden = !layout;
+    if (layout) {
+      const outer = params.basis === 'outer';
+      const cover = layout.bounds.cover;
+      const format = value => {
+        if (!outer) return display(value) + ' mm';
+        if (!value) return '齐平';
+        return (value > 0 ? '外伸 ' : '内收 ') + display(Math.abs(value)) + ' mm';
+      };
+      get('cover-title').textContent = outer ? '相对外框' : '实际盖量';
+      get('cover-value').textContent = new Set(Object.values(cover)).size === 1 ?
+        '四边各' + (outer ? '' : ' ') + format(cover.left) :
+        Object.keys(sides).map(side => sides[side] + ' ' + format(cover[side])).join('　');
+    }
+  }
+
+  function renderConfigs(payload) {
+    const select = get('config-select');
+    const names = JSON.stringify([payload.presets, payload.configs]);
+    if (names !== select.dataset.names) {
+      select.dataset.names = names;
+      select.replaceChildren(new Option('选择配置', ''));
+      for (const preset of [true, false]) {
+        const list = preset ? payload.presets : payload.configs;
+        if (!list.length) continue;
+        const group = document.createElement('optgroup');
+        group.label = preset ? '内置配置' : '自定义配置';
+        for (const name of list) group.append(new Option(name, (preset ? 'p:' : 'c:') + name));
+        select.append(group);
+      }
+      get('delete-name').replaceChildren(...payload.configs.map(name => new Option(name, name)));
+    }
+    if (payload.selected !== undefined) {
+      if (payload.selected) {
+        configValue = (payload.preset ? 'p:' : 'c:') + payload.selected;
+        get('config-name').value = payload.preset ? '' : payload.selected;
+      } else if (![...select.options].some(option => option.value === configValue)) {
+        configValue = '';
+      }
+    }
+    select.value = configValue;
+    get('more').disabled = !payload.configs.length;
+    get('more').title = payload.configs.length ? '删除自定义配置' : '暂无自定义配置';
+  }
+
+  function confirmation(error, params) {
+    get('confirmation').hidden = !bridge.confirming;
+    get('context').hidden = bridge.confirming;
+    for (const id of ['parameters', 'canvas', 'configs', 'basis', 'btn-flip', 'repick']) {
+      get(id).inert = bridge.confirming;
+    }
+    if (!bridge.confirming) return;
+    preview.closePopup();
+    get('confirm-text').textContent = problem(error);
+    const choices = get('decisions');
+    choices.replaceChildren();
+    const action = (text, intent) => {
+      const button = document.createElement('button');
+      button.textContent = text;
+      button.onclick = () => bridge.submit(intent);
+      choices.append(button);
+    };
+    action('取消', { type: 'dismiss' });
+    if (error.code === 'confirm_join') {
+      action('保留横缝 ' + display(params.horizontal_gap), { type: 'accept', keep: 'horizontal_gap' });
+      action('保留竖缝 ' + display(params.vertical_gap), { type: 'accept', keep: 'vertical_gap' });
+    } else {
+      if (error.code === 'confirm_basis') action('重新拾取', { type: 'repick' });
+      action(error.code === 'confirm_basis' ? '确认基准并应用' : '确认', { type: 'accept' });
+    }
+  }
+
+  function message(text, isError) {
+    const box = get('notice');
+    clearTimeout(noticeTimer);
+    box.classList.toggle('error', Boolean(isError));
+    box.hidden = !text;
+    box.textContent = text;
+    if (!isError) noticeTimer = setTimeout(() => { box.hidden = true; }, 2200);
   }
 
   function render(payload, sent) {
-    const { state, invalid, configs, error, notice, selected } = payload;
-    const { region, params, layout } = state;
+    const { state, invalid, error, reference_error: referenceError } = payload;
     if (sent && ['set', 'resize'].includes(sent.type)) {
       const key = sent.field || sent.axis + '.' + sent.index;
       if (!invalid[key] && drafts.get(key) === sent.value) drafts.delete(key);
     }
     if (bridge.confirming) drafts.clear();
-
-    for (const input of fields) {
-      const [name, side] = keyOf(input).split('.');
-      const disabled = name === 'extension' && params.mount === 'inset';
-      input.disabled = disabled;
-      setInput(input, disabled ? 0 : side ? params[name][side] : params[name], invalid);
-    }
-    get('basis').value = params.basis;
-    get('mount_' + params.mount).checked = true;
-    const size = display(region.width_mm) + ' × ' + display(region.height_mm) + ' mm';
-    get('version-tag').textContent = 'su-door v' + payload.version;
-    get('area-chip-text').textContent = basis[params.basis] + ' · ' + size;
-    get('space-summary').innerHTML = '<dt>拾取尺寸</dt><dd>' + size + '</dd><dt>方式</dt><dd>' +
-      modes[region.mode] + '</dd>';
-    get('orientation-info').textContent = region.flipped ? '已翻转' : '与拾取时一致';
-    get('btn-flip').textContent = region.flipped ? '恢复原朝向' : '翻转安装面';
-    renderPlan(state);
-    renderLengths('col', layout?.widths || [], invalid);
-    renderLengths('row', layout?.heights || [], invalid);
-
-    const select = get('config-select');
-    const previous = selected ?? select.value;
-    select.replaceChildren(new Option('选择已保存配置', ''));
-    configs.forEach(name => select.add(new Option(name, name)));
-    select.value = configs.includes(previous) ? previous : '';
-    if (selected !== undefined) get('config-name').value = selected;
-    const issue = error || Object.values(invalid)[0] || state.error;
-    const message = get('message-panel');
-    message.hidden = bridge.confirming || (!issue && !notice);
-    message.className = issue ? 'message-panel msg msg-error' : 'message-panel msg msg-success';
-    message.textContent = issue ? problem(issue) : notice || '';
-    get('confirm-change').hidden = !bridge.confirming;
-    get('confirm-text').textContent = bridge.confirming ? problem(error) : '';
-    document.querySelectorAll('.left-panel, .right-panel, .plan-stage, .editor-block').forEach(section => {
-      section.inert = bridge.confirming;
-    });
-    updateButtons();
-  }
-
-  function renderPlan({ region, layout, params }) {
-    const canvas = get('plan-canvas');
-    canvas.innerHTML = '';
-    get('layout-summary').innerHTML = '';
-    if (!layout) return;
-
-    const box = layout.bounds;
-    const count = layout.count;
-    get('layout-summary').innerHTML = '<dt>安装方式</dt><dd>' +
-      (params.mount === 'overlay' ? '外盖' : '内嵌') + '</dd><dt>成品外包</dt><dd>' +
-      display(box.w) + ' × ' + display(box.h) + ' mm</dd><dt>门板厚度</dt><dd>' +
-      display(params.door_thickness) + ' mm</dd><dt>门板数量</dt><dd class="strong">' + count + ' 扇</dd>';
-
-    // 这里只做局部毫米坐标到屏幕坐标的映射。
-    const left = Math.min(box.x, 0);
-    const bottom = Math.min(box.y, 0);
-    const width = Math.max(region.width_mm, box.x + box.w) - left;
-    const height = Math.max(region.height_mm, box.y + box.h) - bottom;
-    canvas.style.setProperty('--ratio', String(width / height));
-    const rect = (x, y, w, h) => 'left:' + (x - left) / width * 100 + '%;bottom:' +
-      (y - bottom) / height * 100 + '%;width:' + w / width * 100 + '%;height:' + h / height * 100 + '%';
-    const frame = '<div class="zone zone-wall" style="' + rect(0, 0, region.width_mm, region.height_mm) + '"></div>';
-    canvas.innerHTML = frame + layout.doors.map(door => {
-      const [label, arrow] = openings[door.opening];
-      const size = display(door.w) + ' × ' + display(door.h);
-      const compact = door.w / width < 0.15 || door.h / height < 0.14;
-      return '<button type="button" class="door-chip' + (compact ? ' compact' : '') +
-        '" data-door="' + door.id + '" data-opening="' + door.opening + '" title="门板 ' +
-        door.id + ' · ' + label + ' · ' + size + ' mm" style="' + rect(door.x, door.y, door.w, door.h) + '">' +
-        '<span class="door-arrow">' + arrow + '</span>' +
-        (compact ? '' : '<span class="door-index">' + door.id + '</span><span class="door-size">' +
-          label + ' · ' + size + ' mm</span>') + '</button>';
-    }).join('');
-  }
-
-  function renderLengths(axis, lengths, invalid) {
-    const row = get(axis + '-size-row');
-    if (row.childElementCount !== lengths.length + 1) {
-      row.innerHTML = '<span class="editor-title">' + labels[axis] + '</span>' +
-        lengths.map((_, index) => '<label class="size-field"><span>' + (index + 1) +
-          '</span><span class="size-input-wrap"><input type="text" inputmode="decimal" class="size-input" ' +
-          'data-key="' + axis + '.' + index + '" aria-label="第 ' + (index + 1) + ' ' + labels[axis] +
-          '"><em>mm</em></span></label>').join('');
-    }
-    row.querySelectorAll('input').forEach((input, index) => {
-      input.disabled = lengths.length === 1;
-      setInput(input, lengths[index], invalid);
-    });
-  }
-
-  function updateButtons() {
-    if (!bridge.current) return;
-    const { state, invalid } = bridge.current;
+    const issue = error || Object.values(invalid)[0] || state.error || referenceError;
+    renderParams(state);
+    renderConfigs(payload);
+    confirmation(error, state.params);
+    preview.render(state, issue);
+    message(bridge.confirming ? '' : issue ? problem(issue) : payload.notice || '', issue);
     const count = state.layout?.count || 0;
-    const blocked = bridge.confirming || bridge.generating || Object.keys(invalid).length > 0;
-    get('btn-confirm').disabled = blocked || !count;
-    get('btn-confirm').textContent = bridge.generating ? '生成中…' : '生成 ' + count + ' 扇';
+    get('total').textContent = count;
+    get('statistics').querySelector('span').textContent = '，留空 ' + (state.layout?.empty_count || 0) + ' 格';
+    const blocked = bridge.confirming || Object.keys(invalid).length > 0;
     get('btn-save').disabled = blocked || !count;
-    get('btn-load').disabled = get('btn-delete').disabled = blocked || !get('config-select').value;
+    get('config-select').disabled = blocked;
+    get('repick').disabled = blocked;
+    get('btn-confirm').disabled = blocked || !count || bridge.generating || Boolean(referenceError);
+    get('generate-label').textContent = bridge.generating ? '生成中…' : '生成 ' + count + ' 扇';
+    get('btn-confirm').title = issue ? problem(issue) : '整批写入当前模型';
   }
 
-  function edit(input) {
+  function commit(input) {
+    if (!dirty.delete(input)) return;
     const key = keyOf(input);
-    if (!drafts.has(key)) return;
     const value = drafts.get(key);
     if (input.dataset.key) {
       const [axis, index] = key.split('.');
@@ -188,70 +213,119 @@
     }
   }
 
-  const isLength = input => input.matches('input[inputmode]');
-  document.addEventListener('input', event => {
-    if (isLength(event.target)) drafts.set(keyOf(event.target), event.target.value);
-  });
-  document.addEventListener('change', ({ target }) => {
-    if (isLength(target)) edit(target);
-    if (target.name === 'mount' || target.id === 'basis') {
-      bridge.submit({ type: 'set', field: target.name || target.id, value: target.value });
-    }
-  });
-  document.addEventListener('keydown', event => {
-    const input = event.target;
-    if (event.key === 'Enter' && isLength(input)) {
-      event.preventDefault();
-      input.blur();
-    }
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    if (bridge.confirming) bridge.submit({ type: 'dismiss' });
-    else if (isLength(input) && drafts.has(keyOf(input))) {
-      const key = keyOf(input);
-      drafts.delete(key);
-      bridge.submit({ type: 'discard', key });
-    } else cancel();
-  });
-
-  get('plan-canvas').addEventListener('click', event => {
-    const button = event.target.closest('[data-door]');
-    if (!button) return;
-    const order = Object.keys(openings);
-    const opening = order[(order.indexOf(button.dataset.opening) + 1) % order.length];
-    bridge.submit({ type: 'opening', id: button.dataset.door, opening });
-  });
-  get('btn-flip').onclick = () => bridge.submit({ type: 'flip' });
-  get('config-select').onchange = updateButtons;
-  get('btn-save').onclick = () => bridge.submit({ type: 'save_config', name: get('config-name').value });
-  get('btn-load').onclick = () => bridge.submit({ type: 'load_config', name: get('config-select').value });
-  get('btn-delete').onclick = () => bridge.submit({ type: 'delete_config', name: get('config-select').value });
-  get('accept').onclick = () => bridge.submit({ type: 'accept' });
-  get('dismiss').onclick = () => bridge.submit({ type: 'dismiss' });
-
   function cancel() {
     if (bridge.pending?.type === 'generate') return;
     bridge.close();
     window.sketchup.cancel('{}');
   }
 
-  get('btn-cancel').onmousedown = event => event.preventDefault();
-  get('btn-cancel').onclick = cancel;
-  get('btn-confirm').onmousedown = () => {
-    pressedCount = bridge.current?.state.layout?.count;
+  const numeric = input => input.matches('input[inputmode]');
+  document.addEventListener('input', ({ target }) => {
+    if (!numeric(target) || target.readOnly) return;
+    dirty.add(target);
+    drafts.set(keyOf(target), target.value);
+  });
+  document.addEventListener('focusout', event => commit(event.target));
+  document.addEventListener('change', ({ target }) => {
+    if (numeric(target)) commit(target);
+    if (target.id === 'basis' || target.type === 'checkbox') {
+      const value = target.type === 'checkbox' ? target.checked : target.value;
+      bridge.submit({ type: 'set', field: target.id, value });
+    }
+  });
+  document.addEventListener('keydown', event => {
+    const input = event.target;
+    if (event.key === 'Enter' && numeric(input)) {
+      event.preventDefault();
+      input.blur();
+    }
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    if (document.body.classList.contains('picking')) {
+      window.sketchup.cancel_pick('{}');
+    } else if (bridge.confirming) {
+      bridge.submit({ type: 'dismiss' });
+    } else if (numeric(input) && drafts.has(keyOf(input))) {
+      const key = keyOf(input);
+      dirty.delete(input);
+      drafts.delete(key);
+      bridge.submit({ type: 'discard', key });
+    } else if (!get('config-pop').hidden) {
+      get('config-pop').hidden = true;
+    } else if (preview.popupId || !get('batch-menu').hidden) {
+      preview.closePopup();
+    } else if (preview.selected.length) {
+      preview.choose([]);
+    }
+  });
+
+  get('parameters').onclick = event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const { mount, field, step } = button.dataset;
+    if (step) bridge.submit({ type: 'set', field, step: Number(step) });
+    if (mount) bridge.submit({ type: 'set', field: 'mount', value: mount });
+    if (button.id === 'toggle-gaps') {
+      bridge.submit({ type: 'set', field: 'gap_split', value: !bridge.current.state.params.gap_split });
+    }
   };
+  get('btn-flip').onclick = () => bridge.submit({ type: 'flip' });
+  get('repick').onclick = () => bridge.submit({ type: 'repick' });
+  get('cancel-pick').onclick = () => window.sketchup.cancel_pick('{}');
+
+  function configPopup(save) {
+    get('config-pop').hidden = false;
+    get('config-name').hidden = !save;
+    get('delete-name').hidden = save;
+    get('config-title').textContent = save ? '保存配置' : '删除自定义配置';
+    get('config-submit').textContent = save ? '保存' : '删除所选配置';
+    if (save) get('config-name').select();
+  }
+
+  get('config-select').onchange = event => {
+    const value = event.target.value;
+    if (!value) { configValue = ''; return; }
+    event.target.value = configValue;
+    bridge.submit({ type: 'load_config', name: value.slice(2), preset: value.startsWith('p:') });
+  };
+  get('btn-save').onclick = () => configPopup(true);
+  get('more').onclick = () => configPopup(false);
+  get('close-config').onclick = () => { get('config-pop').hidden = true; };
+  get('config-submit').onclick = () => {
+    const save = !get('config-name').hidden;
+    const name = get(save ? 'config-name' : 'delete-name').value;
+    if (!name.trim()) { get('config-name').focus(); return; }
+    get('config-pop').hidden = true;
+    bridge.submit({ type: save ? 'save_config' : 'delete_config', name });
+  };
+  document.addEventListener('pointerdown', event => {
+    if (!event.target.closest('#configs')) get('config-pop').hidden = true;
+  });
+  for (const id of ['btn-cancel', 'close']) {
+    get(id).onmousedown = event => event.preventDefault();
+    get(id).onclick = cancel;
+  }
+  get('btn-confirm').onmousedown = () => { pressedCount = bridge.current?.state.layout?.count; };
   get('btn-confirm').onclick = () => {
-    const count = pressedCount ?? bridge.current?.state.layout?.count;
+    commit(document.activeElement);
+    const count = pressedCount ?? bridge.current.state.layout.count;
     pressedCount = null;
     bridge.submit({ type: 'generate', count });
-    updateButtons();
+    if (bridge.generating) {
+      get('btn-confirm').disabled = true;
+      get('generate-label').textContent = '生成中…';
+    }
   };
 
-  window.SuDoor = { on_state: payload => bridge.receive(payload) };
-  if (window.sketchup) {
-    window.sketchup.dialog_ready('{}');
-  } else {
-    get('boot-error').hidden = false;
-    get('boot-error').textContent = '请通过 SketchUp 的 su-door 柜门生成命令打开面板。';
-  }
+  window.SuDoor = {
+    on_state: payload => bridge.receive(payload),
+    picking(active) {
+      document.body.classList.toggle('picking', active);
+      get('pick-strip').hidden = !active;
+      get('canvas').inert = active;
+      preview.closePopup();
+    }
+  };
+  if (window.sketchup) window.sketchup.dialog_ready('{}');
+  else message('请从 SketchUp 扩展菜单打开 su-door 柜体门板。', true);
 })();

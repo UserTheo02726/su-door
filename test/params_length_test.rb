@@ -25,6 +25,7 @@ end
 T.test('外包变化按人工净宽比例分配，不按显示值重算') do
   session = SuDoor::Session.new(T.region)
   session.apply('type' => 'resize', 'axis' => 'col', 'index' => 0, 'value' => 300.12345678)
+  T.set(session, 'gap_linked', false)
   T.set(session, 'gap.right', 1.0)
   T.assert_in_delta(300.12345678 * 895.0 / 894.0, session.state['layout']['widths'][0], 1e-10)
 end

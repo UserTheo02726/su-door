@@ -19,7 +19,8 @@ class DoorBridge {
 
   submit(intent) {
     if (!this.current || this.closed || this.generating) return;
-    if (this.confirming && !['accept', 'dismiss'].includes(intent.type)) return;
+    if (this.confirming && !['accept', 'dismiss', 'repick'].includes(intent.type)) return;
+    if (this.pending?.type === 'repick') return;
     this.queue.push(intent);
     this.flush();
   }

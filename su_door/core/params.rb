@@ -21,7 +21,8 @@ module SuDoor
     OPENINGS = %w[left right up down].freeze
     BASES = %w[outer opening].freeze
     MOUNTS = %w[overlay inset].freeze
-    CONFIG_KEYS = %w[basis mount door_thickness offset extension gap vertical_gap horizontal_gap].freeze
+    LINKS = %w[extension_linked gap_linked gap_split].freeze
+    CONFIG_KEYS = (%w[basis mount door_thickness offset extension gap vertical_gap horizontal_gap] + LINKS).freeze
     LENGTHS = %w[blank_top blank_bottom door_thickness offset vertical_gap horizontal_gap].freeze
 
     module_function
@@ -35,7 +36,8 @@ module SuDoor
         'cols' => 2, 'rows' => 1, 'blank_top' => 0.0, 'blank_bottom' => 0.0,
         'basis' => 'outer', 'mount' => 'overlay', 'door_thickness' => 18.0, 'offset' => 0.0,
         'extension' => sides(0.0), 'gap' => sides(2.0),
-        'vertical_gap' => 2.0, 'horizontal_gap' => 2.0
+        'vertical_gap' => 2.0, 'horizontal_gap' => 2.0,
+        'extension_linked' => true, 'gap_linked' => true, 'gap_split' => false
       }
     end
 
@@ -50,8 +52,42 @@ module SuDoor
       result
     end
 
+    # 只联动用户主动提交的边。读取配置和重新勾选联动都保留已有差异。
+    def edit(params, intent)
+      field = intent['field']
+      raw = intent['value']
+      if %w[cols rows].include?(field) && [-1, 1].include?(intent['step'])
+        raw = params[field] + intent['step']
+      end
+      if field == 'inner_gap'
+        value = number(raw, field)
+        return params.merge('horizontal_gap' => value, 'vertical_gap' => value)
+      end
+      if field == 'gap_split' && raw == false && params['vertical_gap'] != params['horizontal_gap']
+        keep = intent['keep']
+        unless %w[vertical_gap horizontal_gap].include?(keep)
+          raise Rejected.new('confirm_join', 'inner_gap')
+        end
+
+        return params.merge('gap_split' => false, 'vertical_gap' => params[keep], 'horizontal_gap' => params[keep])
+      end
+
+      result = change(params, field, raw)
+      group, side = field.split('.', 2)
+      if side && params["#{group}_linked"]
+        result[group] = sides(result[group][side])
+      elsif %w[vertical_gap horizontal_gap].include?(field) && !params['gap_split']
+        result['gap_split'] = result['vertical_gap'] != result['horizontal_gap']
+      end
+      result
+    end
+
     def change(params, field, raw)
       case field
+      when *LINKS
+        raise Rejected.new('choice', field) unless [true, false].include?(raw)
+
+        params.merge(field => raw)
       when 'cols', 'rows'
         value = number(raw, field)
         raise Rejected.new('integer', field) unless value.positive? && value == value.to_i
@@ -97,6 +133,10 @@ module SuDoor
       params.slice(*CONFIG_KEYS).merge('gap' => params['gap'].dup, 'extension' => params['extension'].dup)
     end
 
+    def preset(basis, mount, extension)
+      config(defaults.merge('basis' => basis, 'mount' => mount, 'extension' => sides(extension)))
+    end
+
     # v0.1 的内嵌深度量到门背，旧边缝的平均值仅在载入时换算一次。
     def read_config(raw)
       raise Rejected.new('invalid_config', 'config') unless raw.is_a?(Hash) && raw.key?('mount')
@@ -127,6 +167,11 @@ module SuDoor
         result['vertical_gap'] = gap['left'] / 2.0 + gap['right'] / 2.0
         result['horizontal_gap'] = gap['top'] / 2.0 + gap['bottom'] / 2.0
       end
+      %w[extension gap].each do |group|
+        flag = "#{group}_linked"
+        result[flag] = result[group].values.uniq.size == 1 unless raw.key?(flag)
+      end
+      result['gap_split'] = true if result['vertical_gap'] != result['horizontal_gap']
       validate!(result)
       config(result)
     end

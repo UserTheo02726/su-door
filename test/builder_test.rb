@@ -20,8 +20,17 @@ T.test('外盖生成 6 个独立实体，尺寸、净体积、开向、属性和
     T.assert_equal(6, doors.size)
     T.assert_equal(before + 6, model.entities.size)
     ids = doors.map do |group|
-      T.assert(SuDoor::Builder.solid?(group))
-      T.assert_in_delta(264.0 * 557.0 * 18.0 / 25.4**3, group.volume, 0.01)
+      body = group.entities.grep(Sketchup::Group).fetch(0)
+      T.assert(SuDoor::Builder.solid?(body))
+      edges = group.entities.grep(Sketchup::Edge)
+      T.assert_equal(2, edges.size)
+      edges.each do |edge|
+        T.assert_equal('Dash', edge.layer.line_style.name)
+        T.assert_equal('opening', edge.layer.get_attribute('su-door', 'role'))
+        T.assert(edge.layer != body.layer)
+        edge.vertices.each { |v| T.assert_in_delta(18, SuDoor.inch_to_mm(v.position.z), 1e-6) }
+      end
+      T.assert_in_delta(264.0 * 557.0 * 18.0 / 25.4**3, body.volume, 0.01)
       attrs = group.attribute_dictionary('su-door')
       T.assert_equal(%w[basis batch_id door_id mount opening schema_version size_mm], attrs.keys.sort)
       T.assert_equal(result['batch_id'], attrs['batch_id'])
@@ -79,11 +88,11 @@ end
 
 T.test('第二扇写属性失败时回滚整批实体及新增材质') do
   model = Sketchup.active_model
-  before = [model.entities.size, model.materials.size]
+  before = [model.entities.size, model.materials.size, model.layers.size]
   state = SuDoor::Session.new(T.region).state
   state['layout']['doors'].last.delete('id')
   T.assert_raises(KeyError) { SuDoor::Builder.build(state) }
-  T.assert_equal(before, [model.entities.size, model.materials.size])
+  T.assert_equal(before, [model.entities.size, model.materials.size, model.layers.size])
 end
 
 T.test('同名材质已有颜色保持原值') do
@@ -96,6 +105,42 @@ T.test('同名材质已有颜色保持原值') do
     SuDoor::Builder.build(SuDoor::Session.new(T.region).state)
     T.assert_equal([10, 20, 30], material.color.to_a.first(3))
     Sketchup.undo
+  ensure
+    Sketchup.undo
+  end
+end
+
+T.test('用户同名标签和辅助线保留不动，开向线使用独立标签，一步撤销完整还原') do
+  model = Sketchup.active_model
+  model.start_operation('su-door 用户标签测试', true)
+  existing = model.layers.add('门板开向')
+  existing.line_style = model.line_styles['Dot']
+  guide = model.entities.add_cline(ORIGIN, X_AXIS)
+  guide.layer = existing
+  model.commit_operation
+  begin
+    before = model.layers.size
+    session = SuDoor::Session.new(T.region)
+    session.apply('type' => 'opening', 'id' => '1-1', 'opening' => 'up')
+    SuDoor::Builder.build(session.state)
+    begin
+      group = model.selection.find { |item| item.name == '门板 1-1 上翻' }
+      lines = group.entities.grep(Sketchup::Edge)
+      T.assert_equal(2, lines.size)
+      T.assert_equal(before + 1, model.layers.size)
+      T.assert_equal(1, lines.map(&:layer).uniq.size)
+      T.assert(lines.first.layer != existing)
+      T.assert_equal('Dot', existing.line_style.name)
+      T.assert_equal(existing, guide.layer)
+      actual = lines.flat_map { |edge| edge.vertices }.uniq.map(&:position)
+      expected = [T.mm_point(0, 0, 18), T.mm_point(223.5, 716, 18), T.mm_point(447, 0, 18)]
+      T.assert(T.same_point_set?(actual, expected))
+      T.assert_equal([], group.entities.grep(Sketchup::ConstructionLine))
+    ensure
+      Sketchup.undo
+    end
+    T.assert_equal(before, model.layers.size)
+    T.assert(guide.valid? && existing.valid?)
   ensure
     Sketchup.undo
   end

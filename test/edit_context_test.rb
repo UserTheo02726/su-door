@@ -33,7 +33,7 @@ T.test('独立组内生成，退出编辑层后世界坐标仍正确') do
     doors = outer.entities.grep(Sketchup::Group)
     T.assert_equal(2, doors.size)
     first = doors.find { |group| group.name == '门板 1-1 左开' }
-    T.assert(SuDoor::Builder.solid?(first))
+    T.assert(SuDoor::Builder.solid?(first.entities.grep(Sketchup::Group).first))
     model.active_path = nil
     T.assert(T.p_close?((outer_tf * first.transformation).origin, T.mm_point(2, 0, 2)))
   ensure

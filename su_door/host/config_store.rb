@@ -2,6 +2,7 @@
 
 require 'json'
 require_relative '../version'
+require_relative '../core/params'
 
 module SuDoor
   # 配置存储：通过 Sketchup.read_default / write_default 持久化到插件专属 section。
@@ -9,6 +10,12 @@ module SuDoor
   module ConfigStore
     KEY_CONFIGS = 'configs'
     MAX_NAME_LENGTH = 30
+    PRESETS = {
+      '外框生成' => Params.preset('outer', 'overlay', 0.0),
+      '内空全盖' => Params.preset('opening', 'overlay', Params::OPENING_EXTENSION),
+      '内空半盖' => Params.preset('opening', 'overlay', Params::OPENING_EXTENSION / 2),
+      '内嵌门板' => Params.preset('opening', 'inset', 0.0)
+    }.freeze
 
     class SketchupStore
       def read(section, key, default)
@@ -51,6 +58,7 @@ module SuDoor
     def save_config(name, prefs, overwrite: false, store: default_store)
       clean = normalize_name(name)
       return { ok: false, error: '请输入配置名称' } if clean.empty?
+      return { ok: false, error: '请使用与内置配置不同的名称' } if PRESETS.key?(clean)
 
       all = configs(store: store, for_update: true)
       return { ok: false, confirm: true, name: clean } if all.key?(clean) && !overwrite

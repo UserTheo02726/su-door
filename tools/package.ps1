@@ -85,6 +85,7 @@ foreach ($name in @(
   'su_door/main.rb',
   'su_door/version.rb',
   'su_door/core/params.rb',
+  'su_door/core/opening.rb',
   'su_door/core/layout.rb',
   'su_door/core/session.rb',
   'su_door/host/builder.rb',
@@ -96,6 +97,7 @@ foreach ($name in @(
   'su_door/ui/dialog.html',
   'su_door/ui/dialog.css',
   'su_door/ui/bridge.js',
+  'su_door/ui/canvas.js',
   'su_door/ui/dialog.js'
 )) {
   if ($entries -notcontains $name) { throw "RBZ 缺少必要文件：$name" }

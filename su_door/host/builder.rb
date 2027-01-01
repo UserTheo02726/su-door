@@ -10,6 +10,7 @@ module SuDoor
     SCHEMA_VERSION = 1
     DOOR_MATERIAL = 'su-door 门板'
     DOOR_COLOR = [226, 208, 182].freeze
+    MARK_TAG = '门板开向'
     OPENING_LABELS = { 'left' => '左开', 'right' => '右开', 'up' => '上翻', 'down' => '下翻' }.freeze
 
     module_function
@@ -24,8 +25,10 @@ module SuDoor
 
       begin
         material = door_material(model)
+        tag = marking_tag(model)
         state.fetch('layout').fetch('doors').each do |door|
           group = add_door(model.active_entities, frame, door, state['params']['door_thickness'], material)
+          add_mark(group, door, state['params']['door_thickness'], tag)
           write_attributes(group, door, state.fetch('params'), batch)
           groups << group
         end
@@ -50,19 +53,57 @@ module SuDoor
       group.name = "门板 #{door['id']} #{OPENING_LABELS.fetch(door['opening'])}"
       offset = door.values_at('x', 'y', 'z0').map { |mm| SuDoor.mm_to_inch(mm) }
       group.transformation = frame * Geom::Transformation.translation(offset)
+      # 开向线留在门扇容器里，实体单独成组，避免线段切开门面或破坏封闭性。
+      body = group.entities.add_group
+      body.name = '门板实体'
+      body.layer = entities.model.layers[0]
       width = SuDoor.mm_to_inch(door['w'])
       height = SuDoor.mm_to_inch(door['h'])
-      face = group.entities.add_face([0, 0, 0], [width, 0, 0], [width, height, 0], [0, height, 0])
+      face = body.entities.add_face([0, 0, 0], [width, 0, 0], [width, height, 0], [0, height, 0])
       raise '无法创建门板底面' unless face
 
       face.reverse! if face.normal.z.negative?
       face.pushpull(SuDoor.mm_to_inch(thickness))
-      raise '无法构建封闭实体' unless solid?(group)
+      raise '无法构建封闭实体' unless solid?(body)
 
       group.material = material
       group
     rescue StandardError => e
       raise "门板 #{door['id']}（#{door['w']} × #{door['h']} mm）生成失败，#{e.message}"
+    end
+
+    def marking_tag(model)
+      layers = model.layers
+      owned = layers.find do |layer|
+        layer.get_attribute(DICT, 'role') == 'opening' && layer.line_style&.name == 'Dash'
+      end
+      return owned if owned
+
+      name = MARK_TAG
+      suffix = 1
+      while layers[name]
+        name = "#{MARK_TAG} (su-door #{suffix})"
+        suffix += 1
+      end
+      style = model.line_styles['Dash']
+      raise '当前模型中找不到虚线线型' unless style
+
+      layer = layers.add(name)
+      layer.set_attribute(DICT, 'role', 'opening')
+      layer.line_style = style
+      layer
+    end
+
+    def add_mark(group, door, thickness, tag)
+      points = door.fetch('mark').map do |x, y|
+        Geom::Point3d.new(SuDoor.mm_to_inch(x), SuDoor.mm_to_inch(y), SuDoor.mm_to_inch(thickness))
+      end
+      points.each_cons(2) do |a, b|
+        edge = group.entities.add_line(a, b)
+        raise "门板 #{door['id']} 的开向线创建失败" unless edge&.valid?
+
+        edge.layer = tag
+      end
     end
 
     # ComponentDefinition#manifold? 从 SketchUp 2026.2 起可用。

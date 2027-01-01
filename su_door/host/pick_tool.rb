@@ -17,11 +17,12 @@ module SuDoor
     COLOR_BASE = Sketchup::Color.new(232, 112, 34)
     COLOR_GUIDE = Sketchup::Color.new(90, 90, 90)
 
-    def initialize(mode, on_complete: nil)
+    def initialize(mode, on_complete: nil, on_cancel: nil)
       @mode = mode.to_sym
       raise ArgumentError, "不支持的拾取方式：#{mode}" unless MODE_LABELS.key?(@mode)
 
       @on_complete = on_complete
+      @on_cancel = on_cancel
       reset_state
     end
 
@@ -34,8 +35,26 @@ module SuDoor
     end
 
     def deactivate(view)
+      unless @finished
+        @finished = true
+        @on_cancel&.call
+      end
       clear_hover
       view.invalidate if view
+    end
+
+    def onKeyDown(key, _repeat, _flags, view)
+      return false unless key == 9
+
+      modes = MODE_LABELS.keys
+      switch_mode(modes[(modes.index(@mode) + 1) % modes.length], view)
+      true
+    end
+
+    def getMenu(menu)
+      MODE_LABELS.each do |mode, label|
+        menu.add_item(label) { switch_mode(mode, Sketchup.active_model.active_view) }
+      end
     end
 
     def onMouseMove(_flags, x, y, view)
@@ -83,6 +102,13 @@ module SuDoor
 
     private
 
+    def switch_mode(mode, view)
+      @mode = mode
+      reset_state
+      update_prompt
+      view.invalidate
+    end
+
     def reset_state
       @points = []
       @references = []
@@ -119,7 +145,7 @@ module SuDoor
       @hover_transform = world_tf
       check = PickGeometry.validate_face(face, world_tf)
       if check[:ok]
-        space = PickGeometry.space_from_face(face, camera_up: camera_up(view), transform: world_tf)
+        space = PickGeometry.space_from_face(face, camera_up: camera_up(view), transform: world_tf, view_direction: view.camera.direction)
         if space[:ok]
           @hover_space = space
           @hover_points = PickGeometry.corners_of(space)
@@ -154,7 +180,7 @@ module SuDoor
         return
       end
 
-      space = PickGeometry.space_from_face(face, camera_up: camera_up(view), transform: world_tf)
+      space = PickGeometry.space_from_face(face, camera_up: camera_up(view), transform: world_tf, view_direction: view.camera.direction)
       unless space[:ok]
         @hover_face = face
         @hover_transform = world_tf
@@ -266,12 +292,13 @@ module SuDoor
       clear_hover
       Sketchup.active_model.select_tool(nil)
       Sketchup.set_status_text('su-door：已取消拾取')
+      @on_cancel&.call
     rescue StandardError => e
       warn "[su-door] 取消拾取失败：#{e.message}"
     end
 
     def update_prompt
-      update_status(prompt_text, force: true)
+      update_status("#{prompt_text} · Tab 或右键切换取区方式", force: true)
     end
 
     def prompt_text
@@ -372,7 +399,7 @@ module SuDoor
 
         preview = PickGeometry.two_points(@points[0], @hover_point, view_direction: view.camera.direction)
         if preview[:ok]
-          draw_loop(view, PickGeometry.corners_of(preview), COLOR_PREVIEW, 2)
+          draw_region(view, preview)
         else
           draw_segment(view, @points[0], @hover_point, COLOR_GUIDE, 1)
         end
@@ -385,13 +412,24 @@ module SuDoor
 
           preview = PickGeometry.three_points(@points[0], @points[1], @hover_point, view_direction: view.camera.direction)
           if preview[:ok]
-            draw_loop(view, PickGeometry.corners_of(preview), COLOR_PREVIEW, 2)
+            draw_region(view, preview)
           else
             draw_segment(view, @points[0], @hover_point, COLOR_GUIDE, 1)
             draw_segment(view, @points[1], @hover_point, COLOR_GUIDE, 1)
           end
         end
       end
+    end
+
+    def draw_region(view, space)
+      draw_loop(view, PickGeometry.corners_of(space), COLOR_PREVIEW, 2) unless @mode == :face
+      width = space[:width_mm]
+      height = space[:height_mm]
+      center = PickGeometry.local_to_world(space, width / 2, height / 2, 0)
+      distance = SuDoor.inch_to_mm(view.pixels_to_model(45, center))
+      tip = PickGeometry.local_to_world(space, width / 2, height / 2, distance)
+      draw_segment(view, center, tip, COLOR_PREVIEW, 3)
+      view.draw_text(tip, "外侧  #{SuDoor.format_mm(width)} × #{SuDoor.format_mm(height)} mm")
     end
 
     def draw_loop(view, points, color, width)
