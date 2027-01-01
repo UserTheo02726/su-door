@@ -1,11 +1,10 @@
 'use strict';
 
-// 画布只负责投影和命中测试。成品尺寸、影响范围、开向折线都来自会话。
+// 成品尺寸和开向折线来自会话，优化候选仅供用户确认。
 const DoorCanvas = (() => {
   const get = id => document.getElementById(id);
   const label = { left: '左开', right: '右开', up: '上翻', down: '下翻' };
   const px = value => value + 'px';
-  const icon = name => '<svg class="ico" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
   const precision = value => String(Number(value.toFixed(6)));
   const dimension = (value, axis) => axis === 'col' && Number.isInteger(value) ? value.toFixed(1) : precision(value);
 
@@ -39,199 +38,362 @@ const DoorCanvas = (() => {
     return indices;
   }
 
-  function cards() {
-    return Object.entries(label).map(([key, name]) =>
-      '<button data-opening="' + key + '"><i class="hinge ' + key + '"></i>' + name + '</button>'
-    ).join('');
+  // 半毫米为一格，成对分配余量。锁定列的镜像也必须保持同宽。
+  function widthCandidate(widths, locks) {
+    if (widths.length < 3) return null;
+    const whole = n => Math.abs(n - Math.round(n)) < 1e-7;
+    if (widths.every((w, i) => whole(w * 2) && w === widths[widths.length - 1 - i])) return null;
+    const total = widths.reduce((sum, width) => sum + width * 2, 0);
+    if (!whole(total)) return null;
+    let remaining = Math.round(total);
+    const result = [];
+    const pairs = [];
+    let center = null;
+    for (let left = 0, right = widths.length - 1; left <= right; left++, right--) {
+      if (locks[left] || locks[right]) {
+        const fixed = widths[locks[left] ? left : right];
+        if (!whole(fixed * 2) || (locks[left] && locks[right] && widths[left] !== widths[right])) return null;
+        result[left] = result[right] = fixed;
+        remaining -= Math.round(fixed * 2) * (left === right ? 1 : 2);
+      } else if (left === right) center = left;
+      else pairs.push([left, right]);
+    }
+    const free = pairs.length * 2 + Number(center !== null);
+    if (!free || remaining < free) return null;
+    const base = Math.floor(remaining / free);
+    let extra = remaining % free;
+    if (center !== null) {
+      result[center] = (base + extra % 2) / 2;
+      extra -= extra % 2;
+    }
+    if (extra % 2) return null;
+    pairs.forEach(([left, right], i) => {
+      result[left] = result[right] = (base + Number(i < extra / 2)) / 2;
+    });
+    return widths.some((w, i) => Math.abs(w - result[i]) > 1e-7) ? result : null;
+  }
+
+  function affected(door, issue) {
+    if (!issue) return false;
+    if (issue.ids?.includes(door.id) || issue.target === door.id) return true;
+    const axis = issue.axis || ({ widths: 'col', heights: 'row' })[issue.target] || issue.target;
+    return (axis === 'col' || axis === 'row') && (issue.index == null || door[axis] === issue.index);
+  }
+
+  function element(tag, className, styles = {}) {
+    const node = document.createElement(tag);
+    node.className = className;
+    Object.assign(node.style, styles);
+    return node;
+  }
+
+  function button(text, action, className = 'btn') {
+    const node = element('button', className);
+    node.type = 'button';
+    node.textContent = text;
+    node.onclick = action;
+    return node;
+  }
+
+  function place(node, x, y, width, height) {
+    Object.assign(node.style, { position: 'absolute', left: px(x), top: px(y) });
+    if (width != null) node.style.width = px(width);
+    if (height != null) node.style.height = px(height);
+  }
+
+  function show(node, visible, display = 'block') {
+    node.hidden = !visible;
+    node.classList.toggle('show', visible);
+    node.style.display = visible ? display : 'none';
+    node.style.visibility = visible ? 'visible' : 'hidden';
+    node.style.opacity = visible ? '1' : '0';
+  }
+
+  function cards(container, choose) {
+    for (const [opening, text] of Object.entries(label)) {
+      const card = button(text, () => choose(opening), 'swing-card');
+      const hinge = { left: 'Left', right: 'Right', up: 'Top', down: 'Bottom' }[opening];
+      const icon = element('span', 'hinge', {
+        display: 'inline-block', width: '18px', height: '22px', border: '1px solid #7dd3fc',
+        ['border' + hinge]: '4px solid #0369a1', background: '#e0f2fe', margin: '3px'
+      });
+      card.dataset.opening = opening;
+      card.prepend(icon);
+      container.append(card);
+    }
   }
 
   class Preview {
-    constructor(submit, setInput) {
+    constructor(submit, setInput, optimize) {
       this.submit = submit;
       this.setInput = setInput;
-      this.viewport = get('viewport');
-      this.sheet = get('sheet');
-      this.plan = get('plan');
-      this.rulers = get('rulers');
-      this.popup = get('settings');
-      this.zoom = 1;
+      this.optimize = optimize;
+      this.stage = get('canvasStage');
+      this.wrap = get('boardWrap');
+      this.plan = get('boardFrame');
+      this.popup = get('doorPopover');
+      this.context = get('contextBar');
       this.nodes = new Map();
       this.selected = [];
-      this.popupId = null;
-      get('opening-cards').innerHTML = get('batch-menu').innerHTML = cards();
+      this.rules = [];
+      this.resetView();
+      Object.assign(this.stage.style, { position: 'relative', overflow: 'hidden', touchAction: 'none' });
+      Object.assign(get('stagePickedBadge').style, {
+        position: 'absolute', right: '12px', bottom: '10px', pointerEvents: 'none', zIndex: '5'
+      });
+      Object.assign(this.wrap.style, { position: 'absolute', transform: 'none', margin: '0', padding: '0' });
+      Object.assign(this.plan.style, { overflow: 'visible', border: 'none', background: 'none', boxShadow: 'none' });
+      this.picked = element('div', 'picked-frame', {
+        boxSizing: 'border-box', border: '2px dashed #ec4899', background: '#ec489910', pointerEvents: 'none'
+      });
+      for (const x of ['left', 'right']) for (const y of ['top', 'bottom']) {
+        this.picked.append(element('i', '', {
+          position: 'absolute', [x]: '-5px', [y]: '-5px', background: '#ec4899', width: '8px', height: '8px'
+        }));
+      }
+      this.wrap.insertBefore(this.picked, this.plan);
+      this.popDims = {
+        col: [get('popWidthInput'), get('popWidthLockBtn'), get('popWidthLabel')],
+        row: [get('popHeightInput'), get('popHeightLockBtn'), get('popHeightLabel')]
+      };
+      cards(get('swingCards'), opening => {
+        this.submit({ type: 'opening', id: this.popupId, opening });
+        this.closePopup();
+      });
+      this.closePopup();
       this.bind();
-      new ResizeObserver(() => this.arrange()).observe(get('canvas'));
+      new ResizeObserver(() => this.arrange()).observe(this.stage);
     }
 
-    render(state, error) {
+    resetView() {
+      this.zoom = 1;
+      this.panX = this.panY = 0;
+    }
+
+    render(state, issue, sent) {
       const old = this.state;
       this.state = state;
-      const { params, layout, selection } = state;
-      get('grid-mode').textContent = params.cols + ' 列 × ' + params.rows + ' 行';
-      const selectedIds = new Set(selection);
-      this.selected = layout?.doors.filter(door => selectedIds.has(door.id)) || [];
-      if (!layout) {
-        this.plan.replaceChildren();
-        this.rulers.replaceChildren();
-        this.nodes.clear();
-        this.context();
-        return;
-      }
-      const structure = !old?.layout || old.params.cols !== params.cols || old.params.rows !== params.rows;
-      if (structure) {
+      const { params, region, layout, selection } = state;
+      get('layoutModePill').textContent = params.cols + ' 列 × ' + params.rows + ' 行';
+      const size = (w, h) => precision(w) + ' × ' + precision(h) + ' mm';
+      get('stagePickedBadge').textContent = '拾取面 ' + size(region.width_mm, region.height_mm);
+      get('frameSizeBadge').textContent = layout ? '成品 ' + size(layout.bounds.w, layout.bounds.h) : '';
+      const ids = new Set(selection);
+      this.selected = layout?.doors.filter(d => ids.has(d.id)) || [];
+      const changed = !old?.layout || !layout || old.params.cols !== params.cols ||
+        old.params.rows !== params.rows || layout.doors.some(d => !this.nodes.has(d.id));
+      if (changed || sent?.type === 'repick') {
         this.closePopup();
-        this.nodes.clear();
+        this.resetView();
+      }
+      if (changed) {
         this.plan.replaceChildren();
-        this.rulers.replaceChildren();
-        this.zoom = 1;
+        this.nodes.clear();
+        for (const { group, number } of this.rules) { group.remove(); number.remove(); }
+        this.rules = [];
+        if (layout) this.buildGrid(layout);
       }
-      if (this.popupId && !selectedIds.has(this.popupId)) this.closePopup();
-      const fragment = document.createDocumentFragment();
-      for (const door of layout.doors) {
-        let node = this.nodes.get(door.id);
-        if (!node) {
-          node = document.createElement('div');
-          node.className = 'door';
-          node.tabIndex = 0;
-          node.setAttribute('role', 'option');
-          node.dataset.door = door.id;
-          node.innerHTML = '<svg class="mark" preserveAspectRatio="none" aria-hidden="true"><polyline/></svg>' +
-            '<span class="tick">' + icon('check') + '</span><button class="pill"></button>';
-          this.nodes.set(door.id, node);
-          fragment.append(node);
-        }
-        const selected = selectedIds.has(door.id);
+      if (sent?.type === 'select' && !ids.has(this.popupId) && sent.ids.includes(this.popupId)) this.closePopup();
+      this.wrap.style.display = layout ? 'block' : 'none';
+      get('selectAllBtn').disabled = !layout;
+      for (const door of layout?.doors || []) {
+        const { node, mark, pill } = this.nodes.get(door.id);
+        const selected = ids.has(door.id);
+        const conflict = affected(door, issue);
         node.classList.toggle('selected', selected);
+        node.classList.toggle('conflict', conflict);
         node.setAttribute('aria-selected', String(selected));
-        const conflict = error && (error.target === door.id ||
-          (['col', 'row'].includes(error.target) && (error.index === undefined || door[error.target] === error.index)));
-        node.classList.toggle('conflict', Boolean(conflict));
-        if (node.dataset.opening !== door.opening || node.dataset.size !== door.w + '/' + door.h) {
-          node.dataset.size = door.w + '/' + door.h;
-          node.dataset.opening = door.opening;
-          const caption = '第 ' + (door.row + 1) + ' 行 · 第 ' + (door.col + 1) + ' 列 · ' +
-            label[door.opening] + ' · ' + dimension(door.w, 'col') + ' × ' + precision(door.h) + ' mm';
-          node.setAttribute('aria-label', caption);
-          node.querySelector('.mark').setAttribute('viewBox', '0 0 ' + door.w + ' ' + door.h);
-          node.querySelector('polyline').setAttribute('points', door.mark.map(point => point.join(',')).join(' '));
-        }
+        node.style.background = conflict ? '#fee2e2' : selected ? '#7dd3fc' : '#bae6fd';
+        node.style.boxShadow = conflict ? 'inset 0 0 0 3px #dc2626' :
+          selected ? 'inset 0 0 0 3px #0284c7' : 'inset 0 0 0 1px #38bdf8';
+        node.title = '第 ' + (door.row + 1) + ' 行 · 第 ' + (door.col + 1) + ' 列 · ' +
+          label[door.opening] + ' · ' + size(door.w, door.h);
+        mark.setAttribute('viewBox', '0 0 ' + door.w + ' ' + door.h);
+        mark.firstElementChild.setAttribute('points', door.mark.map(point => point.join(',')).join(' '));
+        pill.textContent = label[door.opening] + ' ▾';
       }
-      this.plan.append(fragment);
+      this.renderContext();
       this.arrange();
+    }
+
+    buildGrid(layout) {
+      for (const door of layout.doors) {
+        const node = element('div', 'door', {
+          position: 'absolute', display: 'grid', placeItems: 'center', cursor: 'pointer',
+          overflow: 'hidden', userSelect: 'none', border: 'none', borderRadius: '0'
+        });
+        node.tabIndex = 0;
+        node.dataset.door = door.id;
+        node.setAttribute('role', 'option');
+        node.innerHTML = '<svg width="100%" height="100%" style="position:absolute;inset:0;pointer-events:none" ' +
+          'preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="black" stroke-width="1.5" ' +
+          'stroke-dasharray="7 4" stroke-linejoin="miter" vector-effect="non-scaling-stroke"/></svg>';
+        const mark = node.firstElementChild;
+        const pill = button('', () => this.choose([door.id], false, door.id), 'swing-pill');
+        Object.assign(pill.style, { position: 'relative', borderRadius: '14px', padding: '4px 10px',
+          border: '1px solid #7dd3fc', background: '#fff', color: '#075985', cursor: 'pointer' });
+        node.append(pill);
+        this.plan.append(node);
+        this.nodes.set(door.id, { node, mark, pill });
+      }
+      for (const axis of ['col', 'row']) {
+        const col = axis === 'col';
+        const values = col ? layout.widths : layout.heights;
+        values.forEach((_, index) => {
+          const { group, input, lock } = this.createDimension(axis);
+          const name = '第 ' + (index + 1) + (col ? ' 列' : ' 行');
+          input.setAttribute('aria-label', name + (col ? '宽度' : '高度'));
+          const number = button(index + 1, event => {
+            const doors = this.state.layout.doors.filter(d => d[axis] === index);
+            this.choose(doors.map(d => d.id), event.ctrlKey);
+          }, 'axis-number');
+          number.title = '选中' + name;
+          Object.assign(number.style, { borderRadius: '5px', border: '0', cursor: 'pointer', padding: '0' });
+          this.wrap.append(group, number);
+          this.rules.push({ axis, index, group, input, lock, number });
+        });
+      }
+    }
+
+    createDimension(axis) {
+      const group = element('div', 'dim-lock-group', { display: 'flex', width: '96px', alignItems: 'center' });
+      const input = element('input', 'num', { width: '66px', textAlign: 'center' });
+      input.type = 'text';
+      const lock = this.popDims[axis][1].cloneNode(true);
+      lock.removeAttribute('id');
+      group.append(input, lock);
+      return { group, input, lock };
+    }
+
+    dimension(axis, index, input, lock) {
+      const layout = this.state.layout;
+      const values = axis === 'col' ? layout.widths : layout.heights;
+      const locked = Boolean(layout.locks[axis][index]);
+      input.dataset.key = axis + '.' + index;
+      input.inputMode = 'decimal';
+      input.readOnly = values.length === 1 || locked;
+      this.setInput(input, values[index], axis);
+      lock.classList.toggle('locked', locked);
+      lock.setAttribute('aria-pressed', String(locked));
+      lock.title = (locked ? '解锁' : '锁定') + (axis === 'col' ? '列宽' : '行高');
+      lock.setAttribute('aria-label', lock.title);
+      lock.querySelector('.shackle-open').style.display = locked ? 'none' : 'block';
+      lock.querySelector('.shackle-closed').style.display = locked ? 'block' : 'none';
+      lock.onclick = () => this.submit({ type: 'lock', axis, index, value: !locked });
     }
 
     arrange() {
       const layout = this.state?.layout;
       if (!layout) return;
       const { bounds, doors } = layout;
-      const w = this.viewport.clientWidth;
-      const h = this.viewport.clientHeight;
+      const { width_mm: width, height_mm: height } = this.state.region;
+      const w = this.stage.clientWidth;
+      const h = this.stage.clientHeight;
       if (!w || !h) return;
-      const compact = w < 480 || h < 320;
-      const margin = compact ? 12 : 28;
-      const rulerW = compact ? 108 : 122;
-      const rulerH = compact ? 64 : 80;
-      const freeW = Math.max(40, w - rulerW - margin * 2);
-      const freeH = Math.max(40, h - rulerH - margin * 2);
-      const scale = Math.min(freeW / bounds.w, freeH / bounds.h) * this.zoom;
-      const width = bounds.w * scale;
-      const height = bounds.h * scale;
-      const left = rulerW + margin + Math.max(0, (freeW - width) / 2);
-      const top = rulerH + margin + Math.max(0, (freeH - height) / 2);
-      Object.assign(this.sheet.style, { width: px(Math.ceil(width + rulerW + 2 * margin)),
-        height: px(Math.ceil(height + rulerH + 2 * margin)) });
-      Object.assign(this.plan.style, { width: px(width), height: px(height), left: px(left), top: px(top) });
-      const ticks = { col: [], row: [] };
+      // 世界坐标原点在拾取面左下，屏幕坐标 Y 轴向下。两种矩形共用一个变换。
+      const minX = Math.min(0, bounds.x);
+      const maxY = Math.max(height, bounds.y + bounds.h);
+      const spanX = Math.max(width, bounds.x + bounds.w) - minX;
+      const spanY = maxY - Math.min(0, bounds.y);
+      const scale = Math.min(Math.max(1, w - 180) / spanX, Math.max(1, h - 130) / spanY) * this.zoom;
+      const left = (w - spanX * scale) / 2 + 60 + this.panX;
+      const top = (h - spanY * scale) / 2 + 20 + this.panY;
+      place(this.wrap, left, top, spanX * scale, spanY * scale);
+      place(this.picked, -minX * scale, (maxY - height) * scale, width * scale, height * scale);
+      const dx = (bounds.x - minX) * scale;
+      const dy = (maxY - bounds.y - bounds.h) * scale;
+      place(this.plan, dx, dy, bounds.w * scale, bounds.h * scale);
+      const centers = { row: [], col: [] };
       for (const door of doors) {
-        const node = this.nodes.get(door.id);
+        const { node, pill } = this.nodes.get(door.id);
         const x = (door.x - bounds.x) * scale;
         const y = (bounds.y + bounds.h - door.y - door.h) * scale;
         const dw = door.w * scale;
         const dh = door.h * scale;
-        Object.assign(node.style, { left: px(x), top: px(y), width: px(dw), height: px(dh) });
-        const tiny = dw < 32 || dh < 32;
-        const small = dw < 100 || dh < 64;
-        node.classList.toggle('compact', small);
-        node.classList.toggle('tiny', tiny);
-        if (tiny) node.title = node.getAttribute('aria-label');
-        else node.removeAttribute('title');
-        const pill = node.querySelector('.pill');
-        const content = small ? '<i class="hinge ' + door.opening + '"></i>' : label[door.opening] + icon('down');
-        if (pill.dataset.content !== content) {
-          pill.dataset.content = content;
-          pill.innerHTML = content;
-          pill.setAttribute('aria-label', label[door.opening] + '，打开门扇设置');
-        }
-        if (door.row === 0) ticks.col.push({ start: left + x, size: dw });
-        if (door.col === 0) ticks.row.push({ start: top + y, size: dh });
+        place(node, x, y, dw, dh);
+        pill.style.display = dw < 76 || dh < 42 ? 'none' : 'block';
+        centers.col[door.col] = dx + x + dw / 2;
+        centers.row[door.row] = dy + y + dh / 2;
       }
-      this.renderRulers(ticks, left, top);
-      get('scale').textContent = Math.round(this.zoom * 100) + '%';
-      get('zoom-in').disabled = this.zoom >= 6;
-      get('zoom-out').disabled = this.zoom <= 0.25;
-      this.context();
+      this.renderRulers(centers);
+      get('zoomVal').textContent = Math.round(this.zoom * 100) + '%';
+      get('zoomInBtn').disabled = this.zoom >= 6;
+      get('zoomOutBtn').disabled = this.zoom <= 0.25;
       this.refreshPopup();
-      this.highlight(document.activeElement.dataset.key);
     }
 
-    renderRulers(ticks, left, top) {
-      const layout = this.state.layout;
-      if (!this.rulers.childElementCount) {
-        this.rulers.innerHTML = '<button id="select-all" title="全选格子" aria-label="全选格子">' + icon('select') + '</button>' +
-          ['row', 'col'].map(axis => ticks[axis].map((_, i) => {
-            const field = '第 ' + (i + 1) + (axis === 'col' ? ' 列' : ' 行');
-            return '<div class="rule ' + axis + '"><input inputmode="decimal" data-key="' + axis + '.' + i +
-              '" aria-label="' + field + (axis === 'col' ? '宽度' : '高度') + '"></div>' +
-              '<button class="index ' + axis + '" data-axis="' + axis + '" data-index="' + i +
-              '" title="选中' + field + '">' + (i + 1) + '</button>';
-          }).join('')).join('');
-      }
-      Object.assign(get('select-all').style, { left: px(left - 31), top: px(top - 31) });
-      get('select-all').setAttribute('aria-pressed', String(this.selected.length === layout.count));
+    renderRulers(centers) {
+      const all = get('selectAllBtn');
+      place(all, -131, -50, 100, 28);
+      all.setAttribute('aria-pressed', String(this.selected.length === this.state.layout.count));
       for (const axis of ['col', 'row']) {
         const col = axis === 'col';
-        const centers = ticks[axis].map(tick => tick.start + tick.size / 2);
         const counts = new Map();
-        this.selected.forEach(door => counts.set(door[axis], (counts.get(door[axis]) || 0) + 1));
-        const important = new Set(counts.keys());
-        const visible = visibleTicks(centers, col ? 83 : 32, important);
-        const numbered = visibleTicks(centers, 27, important);
-        this.rulers.querySelectorAll('.rule.' + axis).forEach((rule, i) => {
-          const tick = ticks[axis][i];
-          const input = rule.firstElementChild;
-          const number = rule.nextElementSibling;
-          input.hidden = !visible.has(i);
-          number.hidden = !numbered.has(i);
-          number.setAttribute('aria-pressed', String(counts.get(i) === (col ? this.state.params.rows : this.state.params.cols)));
-          input.readOnly = ticks[axis].length === 1;
-          this.setInput(input, col ? layout.widths[i] : layout.heights[i], axis);
-          if (col) {
-            Object.assign(rule.style, { left: px(tick.start), width: px(tick.size), top: px(top - 55) });
-            Object.assign(number.style, { left: px(centers[i]), top: px(top - 31) });
-          } else {
-            Object.assign(rule.style, { top: px(tick.start), height: px(tick.size), left: px(left - 82) });
-            Object.assign(number.style, { top: px(centers[i]), left: px(left - 31) });
-          }
-        });
+        for (const d of this.selected) counts.set(d[axis], (counts.get(d[axis]) || 0) + 1);
+        const priority = new Set(counts.keys());
+        const visible = visibleTicks(centers[axis], col ? 102 : 34, priority);
+        const numbers = visibleTicks(centers[axis], 25, priority);
+        for (const rule of this.rules) {
+          if (rule.axis !== axis) continue;
+          const { group, input, lock, index, number } = rule;
+          const center = centers[axis][index];
+          this.dimension(axis, index, input, lock);
+          group.style.display = visible.has(index) ? 'flex' : 'none';
+          number.style.display = numbers.has(index) ? 'block' : 'none';
+          const full = counts.get(index) === (col ? this.state.params.rows : this.state.params.cols);
+          number.setAttribute('aria-pressed', String(full));
+          number.style.background = full ? '#7dd3fc' : '#e2e8f0';
+          place(group, col ? center - 48 : -132, col ? -61 : center - 14, 96, 28);
+          place(number, col ? center - 11 : -28, col ? -28 : center - 11, 22, 22);
+        }
       }
     }
 
-    context() {
+    renderContext() {
+      const { layout, can_pair: canPair } = this.state;
+      const [first, second] = this.selected;
       const count = this.selected.length;
-      const single = count === 1 && this.selected[0];
-      get('shortcuts').hidden = count !== 0;
-      get('batch').hidden = count < 2;
-      get('pair').hidden = !this.state.can_pair;
-      get('open-tiny').hidden = !single || !this.nodes.get(single.id).classList.contains('tiny');
-      let text = '点门扇中央改开向，点板面选中，双击打开设置。';
-      if (single) text = '已选 1 扇　' + dimension(single.w, 'col') + ' × ' + precision(single.h) + ' mm';
-      if (count > 1) {
-        const rows = [...new Set(this.selected.map(d => d.row + 1))];
-        const cols = [...new Set(this.selected.map(d => d.col + 1))];
-        text = '已选 ' + count + ' 扇';
-        if (rows.length + cols.length <= 8) text += '　' + rows.join('、') + ' 行 · ' + cols.join('、') + ' 列';
+      const pair = count === 2 && canPair && first.row === second.row && Math.abs(first.col - second.col) === 1;
+      this.candidate = layout && widthCandidate(layout.widths, layout.locks.col);
+      const key = JSON.stringify([count, first?.id, pair, !!this.candidate]);
+      if (key !== this.contextKey) {
+        this.contextKey = key;
+        this.context.replaceChildren();
+        this.batchMenu = null;
+        this.inline = [];
+        if (!count) {
+          this.context.append('单击选门 · Ctrl 多选 · 拖框选择 · 中键拖动平移 · 双击设置');
+        } else if (count === 1) {
+          for (const axis of ['col', 'row']) {
+            const dim = this.createDimension(axis);
+            const text = axis === 'col' ? '宽' : '高';
+            dim.input.setAttribute('aria-label', text);
+            this.context.append(text, dim.group);
+            this.inline.push({ ...dim, axis });
+          }
+          this.context.append(button('开向', () => {
+            this.popupId = first.id;
+            this.refreshPopup();
+          }));
+        } else {
+          this.context.append('已选 ' + count + ' 扇');
+          if (pair) this.context.append(button('设为对开', () => this.submit({ type: 'pair' })));
+          const group = element('div', '', { position: 'relative' });
+          const menu = this.batchMenu = element('div', 'swing-cards', {
+            position: 'absolute', bottom: '100%', left: '0', zIndex: '10', width: '240px',
+            background: '#fff', padding: '8px', boxShadow: '0 3px 16px #0f172a26'
+          });
+          show(menu, false);
+          cards(menu, opening => {
+            this.submit({ type: 'batch_opening', opening });
+            this.closePopup();
+          });
+          group.append(button('批量开向 ▾', () => show(menu, menu.hidden, 'grid')), menu);
+          this.context.append(group);
+        }
+        if (this.candidate) this.context.append(button('优化门宽', () => this.optimize(this.candidate)));
       }
-      get('selection-summary').textContent = text;
+      for (const { axis, input, lock } of this.inline) this.dimension(axis, first[axis], input, lock);
     }
 
     choose(ids, toggle = false, popupId = null) {
@@ -242,172 +404,134 @@ const DoorCanvas = (() => {
 
     closePopup() {
       this.popupId = null;
-      this.popup.hidden = true;
-      this.batch(false);
-    }
-
-    batch(show) {
-      get('batch-menu').hidden = !show;
-      get('batch').setAttribute('aria-expanded', String(show));
+      show(this.popup, false);
+      if (this.batchMenu) show(this.batchMenu, false);
     }
 
     refreshPopup() {
-      if (!this.popupId) return;
       const door = this.selected.find(d => d.id === this.popupId);
       if (!door) return;
-      const sizes = get('door-sizes');
-      if (sizes.dataset.id !== door.id) {
-        sizes.dataset.id = door.id;
-        get('door-position').textContent = '第 ' + (door.row + 1) + ' 行 · 第 ' + (door.col + 1) + ' 列';
-        sizes.innerHTML = ['col', 'row'].map(axis =>
-          '<label>第 ' + (door[axis] + 1) + (axis === 'col' ? ' 列宽度' : ' 行高度') +
-          '<span class="unit"><input inputmode="decimal" data-key="' + axis + '.' + door[axis] +
-          '"><small>mm</small></span></label>').join('');
+      get('popoverSub').textContent = '第 ' + (door.row + 1) + ' 行 · 第 ' + (door.col + 1) + ' 列';
+      for (const [axis, [input, lock, title]] of Object.entries(this.popDims)) {
+        title.textContent = '第 ' + (door[axis] + 1) + (axis === 'col' ? ' 列宽度' : ' 行高度') + ' (mm)';
+        this.dimension(axis, door[axis], input, lock);
       }
-      sizes.querySelectorAll('input').forEach(input => {
-        const axis = input.dataset.key.split('.')[0];
-        input.readOnly = this.state.layout.neighbors[axis][door[axis]] === null;
-        this.setInput(input, axis === 'col' ? door.w : door.h, axis);
-      });
-      this.popup.querySelectorAll('[data-opening]').forEach(button => {
-        button.setAttribute('aria-pressed', String(button.dataset.opening === door.opening));
-      });
-      this.popup.hidden = false;
-      this.placePopup();
-    }
-
-    placePopup() {
-      if (this.popup.hidden) return;
-      const door = this.nodes.get(this.popupId);
-      const area = get('canvas').getBoundingClientRect();
-      const anchor = door.classList.contains('tiny') ? door : door.querySelector('.pill');
-      const r = anchor.getBoundingClientRect();
+      for (const card of get('swingCards').children) {
+        const active = card.dataset.opening === door.opening;
+        card.classList.toggle('active', active);
+        card.setAttribute('aria-pressed', String(active));
+      }
+      show(this.popup, true);
+      const { node, pill } = this.nodes.get(door.id);
+      const area = this.stage.getBoundingClientRect();
+      const r = (pill.style.display === 'none' ? node : pill).getBoundingClientRect();
       const box = { left: r.left - area.left, right: r.right - area.left, top: r.top - area.top, bottom: r.bottom - area.top };
       this.popup.style.maxHeight = px(area.height - 16);
-      this.popup.classList.toggle('short', this.popup.scrollHeight > this.popup.clientHeight);
+      this.popup.style.overflowY = 'auto';
       const pos = popupPosition(area.width, area.height, this.popup.getBoundingClientRect(), box);
-      this.popup.classList.toggle('reverse', pos.reverse);
-      this.popup.style.setProperty('--tip', px(pos.tip));
-      Object.assign(this.popup.style, { top: px(pos.top), left: px(pos.left) });
-    }
-
-    highlight(key) {
-      const [axis, index] = (key || '').split('.');
-      const i = Number(index);
-      const other = this.state?.layout?.neighbors[axis]?.[i];
-      this.rulers.querySelectorAll('.active').forEach(el => el.classList.remove('active'));
-      this.plan.querySelectorAll('.affected').forEach(el => el.classList.remove('affected'));
-      if (other == null) return;
-      this.rulers.querySelector('[data-key="' + key + '"]').parentNode.classList.add('active');
-      for (const door of this.state.layout.doors) {
-        if (door[axis] === i || door[axis] === other) this.nodes.get(door.id).classList.add('affected');
-      }
+      place(this.popup, pos.left, pos.top);
     }
 
     zoomTo(zoom, event) {
-      const rect = this.viewport.getBoundingClientRect();
+      const rect = this.stage.getBoundingClientRect();
       const x = event ? event.clientX - rect.left : rect.width / 2;
       const y = event ? event.clientY - rect.top : rect.height / 2;
-      const old = this.plan.getBoundingClientRect();
       const next = Math.max(0.25, Math.min(6, zoom));
+      const ratio = next / this.zoom;
+      this.panX += (x - rect.width / 2 - 60 - this.panX) * (1 - ratio);
+      this.panY += (y - rect.height / 2 - 20 - this.panY) * (1 - ratio);
       this.zoom = next;
       this.arrange();
-      const now = this.plan.getBoundingClientRect();
-      if (old.width && old.height) {
-        this.viewport.scrollLeft += now.left + (x + rect.left - old.left) * now.width / old.width - x - rect.left;
-        this.viewport.scrollTop += now.top + (y + rect.top - old.top) * now.height / old.height - y - rect.top;
-      }
     }
 
     bind() {
-      get('zoom-in').onclick = () => this.zoomTo(this.zoom * 1.2);
-      get('zoom-out').onclick = () => this.zoomTo(this.zoom / 1.2);
-      get('fit').onclick = () => this.zoomTo(1);
-      this.viewport.onwheel = event => {
+      get('zoomInBtn').onclick = () => this.zoomTo(this.zoom * 1.2);
+      get('zoomOutBtn').onclick = () => this.zoomTo(this.zoom / 1.2);
+      get('zoomFitBtn').onclick = get('zoomVal').onclick = () => {
+        this.resetView();
+        this.arrange();
+      };
+      this.stage.onwheel = event => {
+        if (this.popup.contains(event.target)) return;
         event.preventDefault();
         this.zoomTo(event.deltaY < 0 ? this.zoom * 1.1 : this.zoom / 1.1, event);
       };
-      this.viewport.onscroll = () => this.placePopup();
-      this.rulers.onclick = event => {
-        const button = event.target.closest('button');
-        if (!button) return;
-        const { axis, index } = button.dataset;
-        const doors = this.state.layout.doors.filter(door => !axis || door[axis] === Number(index));
-        this.choose(doors.map(door => door.id), event.ctrlKey);
-      };
-      this.viewport.onclick = event => {
-        if (this.framed) { this.framed = false; return; }
-        if (event.target.closest('#rulers, input')) return;
-        const node = event.target.closest('.door');
-        if (!node) return this.choose([]);
-        const id = node.dataset.door;
-        const open = event.target.closest('.pill') || event.detail === 2;
+      get('selectAllBtn').onclick = () => this.choose(this.state.layout.doors.map(d => d.id));
+      get('popoverCloseBtn').onclick = () => this.closePopup();
+      this.stage.onclick = event => {
+        if (this.dragged || !this.state?.layout || event.target.closest('button, input, #doorPopover')) return;
+        const id = event.target.closest('[data-door]')?.dataset.door;
+        if (!id) return this.choose([]);
+        const open = event.detail === 2;
         this.choose([id], !open && event.ctrlKey, open ? id : null);
       };
       this.plan.onkeydown = event => {
-        if (event.target.matches('.door') && ['Enter', ' '].includes(event.key)) {
+        const id = event.target.dataset.door;
+        if (id && ['Enter', ' '].includes(event.key)) {
           event.preventDefault();
-          const id = event.target.dataset.door;
           this.choose([id], event.ctrlKey, event.key === 'Enter' ? id : null);
         }
       };
-      get('close-settings').onclick = () => this.closePopup();
-      get('open-tiny').onclick = () => this.choose([this.selected[0].id], false, this.selected[0].id);
-      get('pair').onclick = () => { this.closePopup(); this.submit({ type: 'pair' }); };
-      get('batch').onclick = () => this.batch(get('batch-menu').hidden);
-      for (const id of ['opening-cards', 'batch-menu']) {
-        get(id).onclick = event => {
-          const button = event.target.closest('button');
-          if (!button) return;
-          const opening = button.dataset.opening;
-          this.submit(id === 'opening-cards' ? { type: 'opening', id: this.popupId, opening } :
-            { type: 'batch_opening', opening });
-          this.closePopup();
-        };
-      }
       document.addEventListener('pointerdown', event => {
-        if (!event.target.closest('#settings, #actions')) this.closePopup();
+        if (!this.popup.contains(event.target) && !this.context.contains(event.target)) this.closePopup();
       });
-      document.addEventListener('focusin', event => this.highlight(event.target.dataset.key));
-      document.addEventListener('focusout', () => this.highlight(null));
-      this.bindFrame();
+      this.bindDrag();
     }
 
-    bindFrame() {
+    bindDrag() {
       let start;
-      const marquee = get('marquee');
-      this.sheet.onpointerdown = event => {
-        this.framed = false;
-        if (event.button || event.target.closest('button, input') || !this.state?.layout) return;
-        start = { x: event.clientX, y: event.clientY, toggle: event.ctrlKey };
+      const box = element('div', 'selection-box', {
+        pointerEvents: 'none', border: '1px dashed #0284c7', background: '#38bdf82b', zIndex: '4'
+      });
+      box.hidden = true;
+      this.stage.append(box);
+      this.stage.onpointerdown = event => {
+        this.dragged = false;
+        if (event.button > 1 || event.target.closest('button, input, #doorPopover') || !this.state?.layout) return;
+        const pan = event.button === 1 || event.altKey;
+        if (pan) event.preventDefault();
+        start = { x: event.clientX, y: event.clientY, pan, toggle: event.ctrlKey, id: event.pointerId,
+          panX: this.panX, panY: this.panY };
       };
-      this.sheet.onpointermove = event => {
-        if (!start || !(event.buttons & 1)) return;
-        if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 4 && !this.framed) return;
-        this.sheet.setPointerCapture(event.pointerId);
-        this.framed = true;
-        const sheet = this.sheet.getBoundingClientRect();
-        const box = { left: Math.min(start.x, event.clientX), right: Math.max(start.x, event.clientX),
-          top: Math.min(start.y, event.clientY), bottom: Math.max(start.y, event.clientY) };
-        Object.assign(marquee.style, { left: px(box.left - sheet.left), top: px(box.top - sheet.top),
-          width: px(box.right - box.left), height: px(box.bottom - box.top) });
-        marquee.hidden = false;
-        for (const node of this.nodes.values()) node.classList.toggle('framed', contained(box, node.getBoundingClientRect()));
+      this.stage.onpointermove = event => {
+        if (!start || event.pointerId !== start.id || !event.buttons) return;
+        const dx = event.clientX - start.x;
+        const dy = event.clientY - start.y;
+        if (!this.dragged && Math.hypot(dx, dy) < 4) return;
+        if (!this.dragged) this.stage.setPointerCapture(event.pointerId);
+        this.dragged = true;
+        if (start.pan) {
+          this.panX = start.panX + dx;
+          this.panY = start.panY + dy;
+          this.arrange();
+          return;
+        }
+        const area = this.stage.getBoundingClientRect();
+        const left = Math.min(start.x, event.clientX);
+        const top = Math.min(start.y, event.clientY);
+        const rect = { left, top, right: left + Math.abs(dx), bottom: top + Math.abs(dy) };
+        place(box, left - area.left, top - area.top, Math.abs(dx), Math.abs(dy));
+        box.hidden = false;
+        start.ids = [];
+        for (const [id, { node }] of this.nodes) {
+          const inside = contained(rect, node.getBoundingClientRect());
+          node.style.outline = inside ? '2px solid #0284c7' : '';
+          if (inside) start.ids.push(id);
+        }
       };
       const finish = commit => {
         if (!start) return;
-        const framed = [...this.plan.querySelectorAll('.framed')];
-        framed.forEach(node => node.classList.remove('framed'));
-        if (commit && this.framed) this.choose(framed.map(node => node.dataset.door), start.toggle);
-        marquee.hidden = true;
+        if (commit && start.ids) this.choose(start.ids, start.toggle);
+        for (const { node } of this.nodes.values()) node.style.outline = '';
+        box.hidden = true;
         start = null;
       };
-      this.sheet.onpointerup = () => finish(true);
-      this.sheet.onpointercancel = () => finish(false);
+      this.stage.onpointerup = () => finish(true);
+      this.stage.onpointercancel = () => finish(false);
     }
   }
 
-  return { Preview, contained, popupPosition, visibleTicks, dimension, precision };
+  return { Preview, contained, popupPosition, visibleTicks, dimension, precision, widthCandidate, affected, show, button };
 })();
 
 if (typeof module !== 'undefined') module.exports = DoorCanvas;
