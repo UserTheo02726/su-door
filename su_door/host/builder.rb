@@ -8,10 +8,8 @@ module SuDoor
   module Builder
     DICT = 'su-door'
     SCHEMA_VERSION = 1
-    DOOR_MATERIAL = 'su-door 门板'
-    DOOR_COLOR = [226, 208, 182].freeze
-    MARK_TAG = '门板开向'
     OPENING_LABELS = { 'left' => '左开', 'right' => '右开', 'up' => '上翻', 'down' => '下翻' }.freeze
+    DOOR_NO_SCALE_MASK = (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6)
 
     module_function
 
@@ -49,12 +47,15 @@ module SuDoor
       raise '无法启动生成操作' unless model.start_operation('su-door 生成柜门', true)
 
       begin
-        material = door_material(model)
-        tag = marking_tag(model)
-        ink = marking_material(model)
+        target_entities = model.active_entities
+        container = nil
+        if target_entities.respond_to?(:add_group)
+          container = target_entities.add_group
+          container.name = '门板组'
+          target_entities = container.entities
+        end
         doors.each do |door|
-          group = add_door(model.active_entities, frame, door, material)
-          add_mark(group, door, tag, ink)
+          group = add_door(target_entities, frame, door, nil)
           write_attributes(group, door, batch)
           groups << group
         end
@@ -65,7 +66,7 @@ module SuDoor
       end
 
       # 提交后的选择反馈不能把已成功的生成报告为失败并引发重复生成。
-      select_groups(model, groups)
+      select_groups(model, container ? [container] : groups)
       { 'batch_id' => batch, 'count' => groups.size }
     end
 
@@ -86,62 +87,7 @@ module SuDoor
       [[0, 0, z], [width, 0, z], [width, height, z], [0, height, z]]
     end
 
-    def add_door(entities, frame, door, material)
-      group = entities.add_group
-      group.name = "门板 #{door['label']} #{OPENING_LABELS.fetch(door['swing'])}"
-      group.transformation = placement(frame, door)
-      # 开向线留在门扇容器里，实体单独成组，避免线段切开门面或破坏封闭性。
-      body = group.entities.add_group
-      body.name = '门板实体'
-      body.layer = entities.model.layers[0]
-      face = body.entities.add_face(corners(door, 0))
-      raise '无法创建门板底面' unless face
-
-      face.reverse! if face.normal.z.negative?
-      face.pushpull(SuDoor.mm_to_inch(door['thickness_mm']))
-      raise '无法构建封闭实体' unless solid?(body)
-
-      group.material = material
-      group
-    rescue StandardError => e
-      raise "门板 #{door['label']}（#{door['w_mm']} × #{door['h_mm']} mm）生成失败，#{e.message}"
-    end
-
-    def marking_tag(model)
-      layers = model.layers
-      owned = layers.find do |layer|
-        layer.get_attribute(DICT, 'role') == 'opening' && layer.line_style&.name == 'Dash'
-      end
-      return owned if owned
-
-      name = MARK_TAG
-      suffix = 1
-      while layers[name]
-        name = "#{MARK_TAG} (su-door #{suffix})"
-        suffix += 1
-      end
-      style = model.line_styles['Dash']
-      raise '当前模型中找不到虚线线型' unless style
-
-      layer = layers.add(name)
-      layer.set_attribute(DICT, 'role', 'opening')
-      layer.line_style = style
-      layer.color = Sketchup::Color.new(0, 0, 0)
-      layer
-    end
-
-    def marking_material(model)
-      owned = model.materials.find do |material|
-        material.get_attribute(DICT, 'role') == 'opening' && material.color.to_a.first(3) == [0, 0, 0]
-      end
-      return owned if owned
-
-      material = model.materials.add('su-door 开向线')
-      material.set_attribute(DICT, 'role', 'opening')
-      material.color = Sketchup::Color.new(0, 0, 0)
-      material
-    end
-
+    # 预览工具用正面厚度平面上的三个开向参考点绘制虚线，不写入模型实体。
     def mark_points(door)
       z = SuDoor.mm_to_inch(door['thickness_mm'])
       door.fetch('mark').map do |x, y|
@@ -149,14 +95,21 @@ module SuDoor
       end
     end
 
-    def add_mark(group, door, tag, ink)
-      mark_points(door).each_cons(2) do |a, b|
-        edge = group.entities.add_line(a, b)
-        raise "门板 #{door['label']} 的开向线创建失败" unless edge&.valid?
+    def add_door(entities, frame, door, _material = nil)
+      group = entities.add_group
+      group.name = "门板 #{door['label']} #{OPENING_LABELS.fetch(door['swing'])}"
+      group.transformation = placement(frame, door)
+      face = group.entities.add_face(corners(door, 0))
+      raise '无法创建门板底面' unless face
 
-        edge.layer = tag
-        edge.material = ink
-      end
+      face.reverse! if face.normal.z.negative?
+      face.pushpull(SuDoor.mm_to_inch(door['thickness_mm']))
+      raise '无法构建封闭实体' unless solid?(group)
+
+      group.definition.behavior.no_scale_mask = DOOR_NO_SCALE_MASK
+      group
+    rescue StandardError => e
+      raise "门板 #{door['label']}（#{door['w_mm']} × #{door['h_mm']} mm）生成失败，#{e.message}"
     end
 
     # ComponentDefinition#manifold? 从 SketchUp 2026.2 起可用。
@@ -171,16 +124,8 @@ module SuDoor
       group.set_attribute(DICT, 'batch_id', batch)
       group.set_attribute(DICT, 'door_id', "#{batch}/#{door.fetch('label')}")
       group.set_attribute(DICT, 'size_mm', JSON.generate(size))
+      group.set_attribute(DICT, 'swing', door.fetch('swing'))
       group.set_attribute(DICT, 'opening', door.fetch('swing'))
-    end
-
-    def door_material(model)
-      existing = model.materials[DOOR_MATERIAL]
-      return existing if existing
-
-      material = model.materials.add(DOOR_MATERIAL)
-      material.color = Sketchup::Color.new(*DOOR_COLOR)
-      material
     end
 
     def select_groups(model, groups)

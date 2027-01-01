@@ -55,20 +55,32 @@ module SuDoor
     end
 
     def draw(view)
-      return if !@outline || @outline.empty?
-
-      view.line_width = 2
-      view.line_stipple = ''
-      view.drawing_color = [24, 132, 132]
-      view.draw(GL_LINES, @outline)
-      view.line_width = 1
-      view.drawing_color = [0, 0, 0]
-      view.line_stipple = '-'
-      view.draw(GL_LINES, @marks)
+      if valid_line_points?(@outline)
+        view.line_width = 2
+        view.line_stipple = ''
+        view.drawing_color = [24, 132, 132]
+        view.draw(GL_LINES, @outline)
+      end
+      if valid_line_points?(@marks)
+        view.line_width = 1
+        view.drawing_color = [0, 0, 0]
+        view.line_stipple = '-'
+        view.draw(GL_LINES, @marks)
+      end
       view.line_stipple = ''
     end
 
     private
+
+    def valid_line_points?(points)
+      return false unless points.is_a?(Array)
+      return false if points.empty? || points.length.odd?
+
+      points.all? do |point|
+        point.is_a?(Geom::Point3d) &&
+          [point.x, point.y, point.z].all? { |value| value.is_a?(Numeric) && value.finite? }
+      end
+    end
 
     def append(frame, door)
       transform = Builder.placement(frame, door)
@@ -79,7 +91,10 @@ module SuDoor
         corners
       end
       back.each_index { |i| @outline.push(back[i], front[i]) }
-      points = Builder.mark_points(door).map { |point| point.transform(transform) }
+      marks = Builder.mark_points(door)
+      return unless marks.is_a?(Array) && marks.length == 3 && marks.all? { |point| point.is_a?(Geom::Point3d) }
+
+      points = marks.map { |point| point.transform(transform) }
       @marks.push(*points.values_at(0, 1, 1, 2))
     end
   end
