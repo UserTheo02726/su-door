@@ -5,8 +5,8 @@ require_relative '../version'
 require_relative '../core/params'
 
 module SuDoor
-  # 配置存储：通过 Sketchup.read_default / write_default 持久化到插件专属 section。
-  # store 可注入（测试使用内存实现），避免测试读写用户真实首选项。
+  # 配置存储：默认以插件目录下的独立 JSON 文件持久化。
+  # store 可注入（测试使用内存或临时文件实现），避免测试操作用户真实配置。
   module ConfigStore
     KEY_CONFIGS = 'configs'
     MAX_NAME_LENGTH = 30
@@ -16,17 +16,46 @@ module SuDoor
       '内嵌门板' => Params.preset(0.0, -18.0)
     }.freeze
 
-    class SketchupStore
-      def read(section, key, default)
-        Sketchup.read_default(section, key, default)
+    class FileStore
+      DEFAULT_PATH = File.expand_path('../configs.json', __dir__)
+
+      attr_reader :path
+
+      def initialize(path = DEFAULT_PATH)
+        @path = path
       end
 
-      def write(section, key, value)
-        Sketchup.write_default(section, key, value)
+      def read(_section, _key, _default = nil)
+        return {} unless File.exist?(path)
+
+        raw = File.read(path, encoding: 'UTF-8')
+        return {} if raw.strip.empty?
+
+        parsed = JSON.parse(raw)
+        raise JSON::ParserError, '配置库格式无效' unless parsed.is_a?(Hash)
+
+        parsed
+      end
+
+      def write(_section, _key, value)
+        payload = value.is_a?(String) ? JSON.parse(value) : value
+        raise TypeError, '配置内容必须是对象' unless payload.is_a?(Hash)
+
+        temp_path = "#{path}.tmp"
+        begin
+          File.open(temp_path, 'wb:UTF-8') { |file| file.write(JSON.pretty_generate(payload)) }
+          File.rename(temp_path, path)
+          true
+        rescue SystemCallError, IOError
+          File.delete(temp_path) if File.exist?(temp_path)
+          false
+        end
+      rescue JSON::ParserError, TypeError
+        false
       end
     end
 
-    @default_store = SketchupStore.new
+    @default_store = FileStore.new
 
     class << self
       attr_reader :default_store
@@ -36,7 +65,9 @@ module SuDoor
 
     def configs(store: default_store, for_update: false)
       raw = store.read(SECTION, KEY_CONFIGS, nil)
-      return {} if raw.nil? || raw.to_s.strip.empty?
+      return {} if raw.nil?
+      return raw if raw.is_a?(Hash)
+      return {} if raw.to_s.strip.empty?
 
       parsed = JSON.parse(raw)
       raise JSON::ParserError unless parsed.is_a?(Hash)

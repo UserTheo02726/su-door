@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'tmpdir'
 require_relative 'test_helper'
 require_relative '../su_door/host/config_store'
 require_relative '../su_door/core/session'
@@ -68,6 +69,44 @@ T.test('配置持久化失败明确报错') do
   store.define_singleton_method(:write) { |_section, _key, _value| false }
   T.assert_raises(IOError) { SuDoor::ConfigStore.save_config('测试', SAMPLE_PREFS, store: store) }
   T.assert_equal([], SuDoor::ConfigStore.config_names(store: store))
+end
+
+T.test('配置：FileStore 真实文件读写并输出格式化 JSON') do
+  Dir.mktmpdir do |dir|
+    path = File.join(dir, 'configs.json')
+    store = SuDoor::ConfigStore::FileStore.new(path)
+    T.assert_equal({}, store.read(SuDoor::SECTION, SuDoor::ConfigStore::KEY_CONFIGS, nil))
+    T.assert_equal([], SuDoor::ConfigStore.config_names(store: store))
+
+    res = SuDoor::ConfigStore.save_config('标准 外盖', SAMPLE_PREFS, store: store)
+    T.assert(res[:ok], res[:error].to_s)
+    T.assert_equal(SAMPLE_PREFS, SuDoor::ConfigStore.load_config('标准 外盖', store: store))
+    raw = File.read(path, encoding: 'UTF-8')
+    T.assert_equal(JSON.pretty_generate(JSON.parse(raw)), raw)
+    T.assert(!File.exist?("#{path}.tmp"))
+
+    changed = SAMPLE_PREFS.merge('offset' => 4)
+    T.assert(SuDoor::ConfigStore.save_config('标准 外盖', changed, overwrite: true, store: store)[:ok])
+    T.assert_equal(4, SuDoor::ConfigStore.load_config('标准 外盖', store: store)['offset'])
+    T.assert(!File.exist?("#{path}.tmp"))
+  end
+end
+
+T.test('配置：FileStore 默认路径位于插件目录') do
+  expected = File.expand_path('../configs.json', File.join(__dir__, '..', 'su_door', 'host'))
+  T.assert_equal(expected, SuDoor::ConfigStore::FileStore::DEFAULT_PATH)
+end
+
+T.test('配置：FileStore 损坏 JSON 拒绝覆盖写回并保留原文件') do
+  Dir.mktmpdir do |dir|
+    path = File.join(dir, 'configs.json')
+    store = SuDoor::ConfigStore::FileStore.new(path)
+    File.open(path, 'w:UTF-8') { |file| file.write('{ "broken": ') }
+    T.assert_equal({}, SuDoor::ConfigStore.configs(store: store))
+    T.assert_raises(IOError) { SuDoor::ConfigStore.save_config('新配置', SAMPLE_PREFS, store: store) }
+    T.assert_equal('{ "broken": ', File.read(path, encoding: 'UTF-8'))
+    T.assert(!File.exist?("#{path}.tmp"))
+  end
 end
 
 T.test('配置：默认存储使用插件专属 section 并读写 JSON') do
