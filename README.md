@@ -23,6 +23,12 @@
       src="https://img.shields.io/badge/OS-Windows-0078D4?style=flat-square"
       alt="Windows"
     />
+    <a href="LICENSE">
+      <img
+        src="https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square"
+        alt="MIT License"
+      />
+    </a>
   </p>
 
 [核心特点](#-核心特点) · [快速开始](#-快速开始) · [开发与打包](#️-开发与打包)
