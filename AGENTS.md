@@ -16,7 +16,7 @@
 su_door/
 ├── core/    # 纯 Ruby 核心（无 SketchUp 依赖：参数、算式、布局求解、会话）
 ├── host/    # SketchUp 宿主（取区、预览、Overlay、实体写入、文件配置存储）
-├── ui/      # WebDialog 前端（通过 su-door/output/v1 及桥接动作与宿主通信）
+├── ui/      # HtmlDialog 前端（通过 su-door/output/v1 及桥接动作与宿主通信）
 └── icons/   # 工具栏图标
 test/        # 离线单测与集成测试
 tools/       # 开发加载、测试与打包脚本
@@ -50,7 +50,7 @@ docs/        # 设计资料与参考原型（reference 默认禁读）
 
 ### 配置与持久化
 
-内置配置仅限以下 3 套，全部受保护，禁止覆盖、修改或删除。内置配置按以下基准值定义（默认四边联动、门间缝共用），单位为 mm；自定义配置同时保存四边独立延伸/间隙、联动状态及横竖缝分设状态。
+内置配置仅限以下 3 套，全部受保护，禁止覆盖、修改或删除。内置配置按下表的基准值定义，默认四边联动、门间缝共用。自定义配置除基础参数外，还保存各边的盖板延伸和预留间隙、对应的链接开关状态，以及横向和纵向门间缝的拆分状态。尺寸数值均以 mm 为单位。
 
 | 配置 | 厚度 `thickness` | 进退量 `offset` | 延伸 `ext` | 边缝 `gap` | 门间缝 `innerGap` |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -105,3 +105,10 @@ node --test test/bridge.test.js
 - 核心测试无需 SketchUp 或模拟宿主常量。配置测试注入内存替身或使用工作区内临时目录，禁止读写真实配置。
 - RBZ 只收录根入口 `su_door.rb` 和 `su_door/` 下的运行文件，排除配置库及临时文件，回读校验 `dist/su-door-<version>.rbz` 的条目。
 - 清理本轮临时文件，核对差异和工作区状态。如实报告实际命令、环境、通过数、失败数及未覆盖项。语法检查或零用例不得计为单测通过。
+
+### 发版与 GitHub Release 流程
+
+1. 核对 `su_door.rb` 中的版本号与 `README.md` 版本徽章一致。
+2. 依次运行全部离线测试（`ruby test/run_core.rb`、`ruby test/run_host.rb`、`node --test test/bridge.test.js`），确认全部通过。
+3. 执行 `.\tools\package.ps1` 生成 `dist/su-door-<version>.rbz`，在 SketchUp 中实机验证干净安装。
+4. 推送对应版本的 Git 标签（如 `v0.1.0`），在 GitHub Release 中上传该 `.rbz` 包并附简明更新说明。
